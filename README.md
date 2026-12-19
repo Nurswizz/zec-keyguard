@@ -115,7 +115,7 @@ cd web && npm test
 - The 12-word seed phrase checksum is short, so a rare false alarm is possible.
 - The AI report is advice, not a security audit.
 
-**Tested with real money:** on December 19, 2026 we bought a report on mainnet for 0.001 ZEC. It opened about two and a half minutes after the site first saw the payment, and the AI cost 1.8 cents. The automatic top-up has so far run only in demo mode and tests.
+**Tested with real money:** on December 19, 2026 we sold two reports on mainnet for 0.001 ZEC each, one paid from a browser wallet and one from [our build of Zingo PC](https://github.com/Nurswizz/zingo-pc-zcashme). Both buyers were us. The reports opened within about two and a half minutes of the site seeing the payment, and the AI cost under 2 cents each. The automatic top-up has so far run only in demo mode and tests.
 
 **Built before the event:** nothing. **Reused:** the libraries listed above.
 
