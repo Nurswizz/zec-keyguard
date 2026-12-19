@@ -60,6 +60,9 @@ test("nonsense top-up settings are refused, even while it is off", () => {
   for (const [name, value] of Object.entries(bad)) {
     assert.throws(() => readConfig({ ...live, [name]: value }), is503(new RegExp(name)), name);
   }
+  assert.equal(readConfig(live).trustedHeader, null);
+  assert.equal(readConfig({ ...live, TRUST_PROXY: "true" }).trustedHeader, "x-forwarded-for");
+  assert.equal(readConfig({ ...live, TRUST_PROXY: "x-real-ip" }).trustedHeader, "x-real-ip");
   assert.throws(() => readConfig({ ...live, TOPUP_DAILY_CAP_ZEC: "1.1" }), is503(/TOPUP_DAILY_CAP_ZEC/));
   assert.throws(() => readConfig({ ...live, TOPUP_THRESHOLD_CENTS: "1e9" }), is503(/TOPUP_THRESHOLD_CENTS/));
   assert.equal(readConfig({ ...live, AUTO_TOPUP: "true", OVERPAY_MAX_CENTS: "200" }).topUp?.thresholdCents, 200);

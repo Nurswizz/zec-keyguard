@@ -22,7 +22,7 @@ export function getServices() {
 }
 
 function build() {
-  const { live, priceZat, language, topUp: rules, trustProxy } = readConfig(process.env);
+  const { live, priceZat, language, topUp: rules, trustedHeader } = readConfig(process.env);
   const now = Date.now;
   const demo = !live;
   // Separate files, so a demo order can never be opened as a real one or the other way round.
@@ -47,7 +47,7 @@ function build() {
       defer: after,
     }),
     economics: createEconomics({ store, account, reconcile: topUp.reconcile, autoTopUp: rules !== null, demo, now }),
-    limitOrders: (request: Request) => checkOrders(clientKey(request.headers, trustProxy)),
-    limitReads: (request: Request) => checkReads(clientKey(request.headers, trustProxy)),
+    limitOrders: (request: Request) => checkOrders(clientKey(request.headers, trustedHeader)),
+    limitReads: (request: Request) => checkReads(clientKey(request.headers, trustedHeader)),
   };
 }

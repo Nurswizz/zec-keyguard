@@ -20,7 +20,7 @@ export function createRateLimit(limit: number, now: () => number) {
 }
 
 /** Anyone can send X-Forwarded-For, so without a trusted proxy all clients share one count. */
-export function clientKey(headers: Headers, trustProxy: boolean): string {
-  const forwarded = trustProxy && headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
-  return forwarded || "everyone";
+export function clientKey(headers: Headers, trustedHeader: string | null): string {
+  const client = trustedHeader && headers.get(trustedHeader)?.split(",").at(-1)?.trim();
+  return client || "everyone";
 }

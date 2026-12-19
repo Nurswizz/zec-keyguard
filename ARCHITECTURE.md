@@ -23,4 +23,4 @@ keyguard --json / --report ──> web: POST /api/orders ──> zecd (адре�
 
 Что защищено, а что нет: `docs/THREAT_MODEL.md`.
 
-Docker: `compose.yaml` поднимает сайт в demo и даёт сканер без доступа к сети. `compose.live.yaml` добавляет zecd, его порт виден только сайту. Для Railway сайт и zecd собраны в один контейнер (`docker/railway.Dockerfile`, `railway.json`): кошелёк там только с ключом просмотра, тратить не может.
+Docker: `compose.yaml` поднимает сайт в demo и даёт сканер без доступа к сети. `compose.live.yaml` добавляет zecd, его порт виден только сайту. Для Railway сайт и zecd собраны в один контейнер (`docker/railway.Dockerfile`): кошелёк там только с ключом просмотра, тратить не может.

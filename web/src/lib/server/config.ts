@@ -19,8 +19,8 @@ export interface Config {
   language: Language;
   /** Null when automatic top-up is off. The demo always simulates it. */
   topUp: TopUpRules | null;
-  /** Whether a reverse proxy in front of the site sets X-Forwarded-For. */
-  trustProxy: boolean;
+  /** The header in which a reverse proxy names the client, null without one. */
+  trustedHeader: string | null;
   /** Null in demo mode, which then uses none of the live settings. */
   live: LiveConfig | null;
 }
@@ -36,13 +36,15 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   const maxCents = readCents(env, "OVERPAY_MAX_CENTS", 25, 1, 500);
   const rules = readTopUpRules(env, maxCents);
   const autoTopUp = readFlag(env, "AUTO_TOPUP");
-  const trustProxy = readFlag(env, "TRUST_PROXY");
+  // Railway adds changing addresses of its own to X-Forwarded-For and names the client in X-Real-IP.
+  const realIp = env.TRUST_PROXY === "x-real-ip";
+  const trustedHeader = realIp ? "x-real-ip" : readFlag(env, "TRUST_PROXY") ? "x-forwarded-for" : null;
 
   if (env.DEMO_MODE === "true") {
     if (env.ZECD_RPC_URL && env.OVERPAY_TOKEN) {
       throw new HttpError(503, "DEMO_MODE=true conflicts with the live ZECD_RPC_URL and OVERPAY_TOKEN. Remove one of them.");
     }
-    return { priceZat, language, topUp: rules, trustProxy, live: null };
+    return { priceZat, language, topUp: rules, trustedHeader, live: null };
   }
 
   const missing = REQUIRED.filter((name) => !env[name]);
@@ -60,7 +62,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     priceZat,
     language,
     topUp: autoTopUp ? rules : null,
-    trustProxy,
+    trustedHeader,
     live: {
       rpcUrl,
       rpcUser: env.ZECD_RPC_USER!,

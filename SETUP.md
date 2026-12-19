@@ -113,7 +113,7 @@ node -e "new (require('node:sqlite').DatabaseSync)('data/orders.db').exec('DELET
 
 Сайт и кошелёк работают в одном контейнере (`docker/railway.Dockerfile`). Там только ключ просмотра: сервер видит оплаты, но потратить их не может. Поэтому автопополнение на сервере выключено.
 
-1. [railway.com](https://railway.com) → New Project → Deploy from GitHub repo → ваш репозиторий. Первый запуск упадёт, это нормально: нет переменных.
+1. [railway.com](https://railway.com) → New Project → Deploy from GitHub repo → ваш репозиторий. Первый запуск упадёт, это нормально: нет переменных. Без GitHub: `railway up` из папки проекта.
 2. Правая кнопка на сервисе → Attach volume, путь `/data`. Без него при каждом обновлении пропадут заказы.
 3. Ключ просмотра выведите у себя. Он показывает всю историю кошелька, поэтому вставляйте его только в Railway:
 
@@ -121,7 +121,7 @@ node -e "new (require('node:sqlite').DatabaseSync)('data/orders.db').exec('DELET
 ~/zecd/zecd --datadir ~/zecd/wallet --network main --server zecrocks export-ufvk
 ```
 
-4. Variables сервиса: `ZECD_UFVK` (ключ просмотра), `OVERPAY_TOKEN` (ключ Overpay), `TRUST_PROXY=true`. Нажмите Deploy.
+4. Variables сервиса: `ZECD_UFVK` (ключ просмотра), `OVERPAY_TOKEN` (ключ Overpay), `TRUST_PROXY=x-real-ip`, `RAILWAY_DOCKERFILE_PATH=docker/railway.Dockerfile`. Нажмите Deploy.
 5. Settings → Networking → Generate Domain.
 
 Больше одной копии сервиса не запускайте: заказы лежат в файле на диске.
