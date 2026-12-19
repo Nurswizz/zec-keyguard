@@ -201,7 +201,8 @@ fn a_key_added_while_merging_is_found() {
     assert_eq!(repo.history(), (1, json!([seed_at("a.txt", 1, &merge)])));
 }
 
-#[cfg(unix)]
+// macOS and Windows refuse to create the name that is not UTF-8.
+#[cfg(target_os = "linux")]
 #[test]
 fn odd_file_names_are_handled() {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
