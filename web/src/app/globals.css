@@ -1,26 +1,102 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light dark;
+  --bg: light-dark(#edf2f1, #0e1615);
+  --surface: light-dark(#ffffff, #16211f);
+  --ink: light-dark(#11211e, #e4edeb);
+  --muted: light-dark(#49605b, #9fb3ae);
+  --line: light-dark(#c6d3d0, #2c3d39);
+  --control: light-dark(#6f8782, #647d77);
+  --accent: light-dark(#0a5c52, #74d3c3);
+  --band: light-dark(#0b3f39, #0a2b27);
+  --band-ink: #eef6f4;
+  --band-muted: #a9c8c2;
+  --gold: #f4b728;
+  --gold-hover: #ffca4d;
+  --gold-ink: #1d1600;
+  --spend: light-dark(#a3231a, #ff9d8f);
+  --view: light-dark(#7a4b00, #f0c15a);
+  --notice: light-dark(#fdf0cc, #332a10);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-accent: var(--accent);
+  --color-band: var(--band);
+  --color-band-ink: var(--band-ink);
+  --color-band-muted: var(--band-muted);
+  --color-gold: var(--gold);
+  --color-gold-hover: var(--gold-hover);
+  --color-gold-ink: var(--gold-ink);
+  --color-spend: var(--spend);
+  --color-view: var(--view);
+  --color-notice: var(--notice);
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --font-sans: var(--font-atkinson);
+  --font-mono: var(--font-atkinson-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    caret-color: var(--accent);
+  }
+
+  ::selection {
+    background: var(--gold);
+    color: var(--gold-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .on-band :focus-visible {
+    outline-color: var(--gold);
+  }
+
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  a {
+    text-underline-offset: 0.2em;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* The secret in the hero is covered from left to right once, on load. */
+.redaction {
+  animation: redact 900ms cubic-bezier(0.16, 1, 0.3, 1) 500ms backwards;
+}
+
+@keyframes redact {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .redaction {
+    animation: none;
+  }
 }
