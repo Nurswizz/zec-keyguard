@@ -75,7 +75,13 @@ test("the demo report covers every kind in both languages", () => {
     assert.match(report, /git filter-repo/);
     assert.ok(report.includes(language === "ru" ? "новый кошелёк" : "new wallet"));
   }
-  const viewingOnly = demoReport([{ ...all[3] }], "en");
+  const viewingOnly = demoReport(all.filter(({ kind }) => kind === "unified_full_viewing_key"), "en");
   assert.match(viewingOnly, /cannot be revoked/);
   assert.doesNotMatch(viewingOnly, /right now/);
+});
+
+test("a wallet file is treated as able to spend", () => {
+  const report = demoReport([{ path: "backup/wallet.dat", line: 1, kind: "wallet_file", severity: "critical" }], "en");
+  assert.match(report, /Wallet file of a Zcash wallet/);
+  assert.match(report, /Move the funds right now/);
 });

@@ -3,6 +3,7 @@
 mod git;
 mod history;
 mod tree;
+mod wallet;
 
 use std::{
     collections::HashSet,
@@ -13,17 +14,18 @@ use std::{
 
 use bech32::{Bech32, primitives::decode::CheckedHrpstring};
 use bip39::{Language, Mnemonic};
-use regex::Regex;
+use regex::{Regex, bytes};
 use serde::Serialize;
 use zcash_address::unified::{Encoding, Ufvk, Uivk};
 
 pub use git::Repository;
-pub use history::{scan_history, short_commit};
+pub use history::{scan_history, scan_staged, short_commit};
 pub use tree::{Finding, MAX_FILE_BYTES, Report, scan_tree};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    WalletFile,
     SeedPhrase,
     SaplingSpendingKey,
     TransparentPrivateKey,
@@ -43,9 +45,10 @@ impl Kind {
     /// Critical if the secret can spend funds, high if it can only view them.
     pub fn severity(self) -> Severity {
         match self {
-            Kind::SeedPhrase | Kind::SaplingSpendingKey | Kind::TransparentPrivateKey => {
-                Severity::Critical
-            }
+            Kind::WalletFile
+            | Kind::SeedPhrase
+            | Kind::SaplingSpendingKey
+            | Kind::TransparentPrivateKey => Severity::Critical,
             Kind::UnifiedFullViewingKey
             | Kind::UnifiedIncomingViewingKey
             | Kind::SaplingViewingKey => Severity::High,
@@ -78,16 +81,16 @@ pub struct Hit {
 /// Length of a ZIP 32 Sapling extended key, spending or full viewing.
 const SAPLING_EXTENDED_KEY_BYTES: usize = 169;
 
-static BECH32_KEY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
-        "(?i)(?:uview|uviewtest|uviewregtest|uvf|uvftest|uvfregtest",
-        "|uivk|uivktest|uivkregtest|uvi|uvitest|uviregtest",
-        "|secret-extended-key-(?:main|test|regtest)",
-        "|zxviews|zxviewtestsapling|zxviewregtestsapling)",
-        "1[02-9ac-hj-np-z]+",
-    ))
-    .unwrap()
-});
+const BECH32_PATTERN: &str = concat!(
+    "(?i)(?:uview|uviewtest|uviewregtest|uvf|uvftest|uvfregtest",
+    "|uivk|uivktest|uivkregtest|uvi|uvitest|uviregtest",
+    "|secret-extended-key-(?:main|test|regtest)",
+    "|zxviews|zxviewtestsapling|zxviewregtestsapling)",
+    "1[02-9ac-hj-np-z]+",
+);
+static BECH32_KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(BECH32_PATTERN).unwrap());
+static BECH32_IN_BINARY: LazyLock<bytes::Regex> =
+    LazyLock::new(|| bytes::Regex::new(&format!("(?-u){BECH32_PATTERN}")).unwrap());
 static BASE58_RUN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("[1-9A-HJ-NP-Za-km-z]{51,}").unwrap());
 // Escapes such as \n are matched on their own so they do not stick to the next word.
@@ -116,7 +119,27 @@ pub fn scan_text(text: &str) -> Vec<Hit> {
         .collect()
 }
 
-fn hash(secret: impl Hash) -> u64 {
+/// Finds bech32 keys that a binary file stores as text, as the SQLite wallets do with viewing keys.
+/// There are no lines, so all are reported on line 1.
+pub(crate) fn scan_binary(content: &[u8]) -> Vec<Hit> {
+    BECH32_IN_BINARY
+        .find_iter(content)
+        .filter_map(|m| {
+            let key = str::from_utf8(m.as_bytes()).ok()?;
+            // The next value may follow without a gap, and its first letter then looks like a part of the key.
+            let (key, kind) = [key, &key[..key.len() - 1]]
+                .into_iter()
+                .find_map(|key| Some((key, bech32_kind(key)?)))?;
+            Some(Hit {
+                line: 1,
+                kind,
+                id: hash(key.to_lowercase()),
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn hash(secret: impl Hash) -> u64 {
     let mut hasher = DefaultHasher::new();
     secret.hash(&mut hasher);
     hasher.finish()

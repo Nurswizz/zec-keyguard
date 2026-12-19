@@ -1,5 +1,8 @@
+mod github;
+mod shop;
+
 use std::{
-    io::{Write, stdout},
+    io::{self, Write, stderr, stdout},
     path::PathBuf,
     process::ExitCode,
 };
@@ -7,7 +10,7 @@ use std::{
 use anyhow::{Result, bail};
 use clap::Parser;
 use zec_keyguard::{
-    Finding, MAX_FILE_BYTES, Report, Repository, scan_history, scan_tree, short_commit,
+    Finding, MAX_FILE_BYTES, Report, Repository, scan_history, scan_staged, scan_tree, short_commit,
 };
 
 /// Finds leaked Zcash keys and seed phrases. The secrets themselves are never printed.
@@ -32,6 +35,28 @@ struct Cli {
     /// current .keyguardignore files apply to old versions too.
     #[arg(long)]
     history: bool,
+    /// Scan only what the next commit would contain, for a git pre-commit hook
+    #[arg(long, conflicts_with = "history")]
+    staged: bool,
+    /// Also print the findings as GitHub Actions annotations
+    #[arg(long, conflicts_with = "json")]
+    github: bool,
+    /// Buy a report on how to fix the findings, paid in ZEC
+    ///
+    /// Sends the path, line, kind and severity of each finding to the site, shows a QR code and waits
+    /// for the payment. The report goes to stdout and everything else to stderr, so it can be saved
+    /// with "> report.md". Without this option nothing uses the network.
+    #[arg(long, conflicts_with_all = ["json", "github"])]
+    report: bool,
+    /// Website that sells the report
+    #[arg(
+        long,
+        value_name = "URL",
+        env = "KEYGUARD_SITE",
+        default_value = "http://localhost:3100",
+        hide_env_values = true
+    )]
+    site: String,
 }
 
 fn main() -> ExitCode {
@@ -49,14 +74,19 @@ fn run() -> Result<ExitCode> {
         Err(help) => help.exit(),
     };
 
-    let repository = cli
-        .history
-        .then(|| Repository::open(&cli.path))
-        .transpose()?;
-    let mut report = scan_tree(&cli.path)?;
-    if let Some(repository) = &repository {
-        scan_history(repository, &mut report);
-    }
+    let report = if cli.staged {
+        scan_staged(&Repository::open(&cli.path)?)?
+    } else {
+        let repository = cli
+            .history
+            .then(|| Repository::open(&cli.path))
+            .transpose()?;
+        let mut report = scan_tree(&cli.path)?;
+        if let Some(repository) = &repository {
+            scan_history(repository, &mut report);
+        }
+        report
+    };
 
     for warning in &report.warnings {
         eprintln!("warning: {}", warning.escape_debug());
@@ -73,8 +103,18 @@ fn run() -> Result<ExitCode> {
     }
     if cli.json {
         writeln!(stdout(), "{}", serde_json::to_string(&report.findings)?)?;
+    } else if cli.report {
+        print_human(&mut stderr().lock(), &report, cli.history)?;
+        if !report.findings.is_empty() {
+            let bought = shop::buy_report(&cli.site, &report.findings)?;
+            writeln!(stdout(), "{}", bought.trim_end())?;
+        }
     } else {
-        print_human(&report, cli.history)?;
+        let mut out = stdout().lock();
+        print_human(&mut out, &report, cli.history)?;
+        if cli.github {
+            github::print_annotations(&mut out, &cli.path, &report.findings)?;
+        }
     }
 
     Ok(ExitCode::from(
@@ -86,8 +126,7 @@ fn run() -> Result<ExitCode> {
     ))
 }
 
-fn print_human(report: &Report, history: bool) -> Result<()> {
-    let mut out = stdout().lock();
+fn print_human(out: &mut impl Write, report: &Report, history: bool) -> io::Result<()> {
     for finding in &report.findings {
         let Finding {
             path,

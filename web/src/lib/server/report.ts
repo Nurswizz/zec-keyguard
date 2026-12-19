@@ -23,6 +23,7 @@ const MAX_OUTPUT_TOKENS = 6_000;
 
 const EXPOSURE: Record<Language, Record<FindingKind, string>> = {
   en: {
+    wallet_file: "Wallet file of a Zcash wallet (zcashd or Zingo): usually holds the keys of the whole wallet and its history. Anyone who has it can spend all funds, unless it is encrypted with a strong password.",
     seed_phrase: "Seed phrase: full control of the whole wallet. Anyone who has it can spend all funds in every account and see the full history.",
     sapling_spending_key: "Sapling spending key: anyone who has it can spend the account's Sapling funds and see its Sapling history.",
     transparent_private_key: "Transparent private key: anyone who has it can spend everything on that transparent address.",
@@ -31,6 +32,7 @@ const EXPOSURE: Record<Language, Record<FindingKind, string>> = {
     sapling_viewing_key: "Sapling viewing key: shows the account's Sapling payments, amounts and memos. It cannot spend.",
   },
   ru: {
+    wallet_file: "Файл кошелька Zcash (zcashd или Zingo): обычно хранит ключи всего кошелька и его историю. Тот, у кого он есть, может потратить все средства, если файл не зашифрован надёжным паролем.",
     seed_phrase: "Seed-фраза: полный контроль над кошельком. Тот, у кого она есть, может потратить все средства на всех счетах и увидеть всю историю.",
     sapling_spending_key: "Ключ траты Sapling: тот, у кого он есть, может потратить средства счёта в пуле Sapling и увидеть их историю.",
     transparent_private_key: "Приватный ключ прозрачного адреса: тот, у кого он есть, может потратить всё, что лежит на этом адресе.",
@@ -111,7 +113,7 @@ function readDelivery(status: string, content: string | null | undefined): strin
   return result.description;
 }
 
-const CAN_SPEND: FindingKind[] = ["seed_phrase", "sapling_spending_key", "transparent_private_key"];
+const CAN_SPEND: FindingKind[] = ["wallet_file", "seed_phrase", "sapling_spending_key", "transparent_private_key"];
 
 const TEMPLATE = {
   en: {

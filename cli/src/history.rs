@@ -7,6 +7,7 @@ use crate::{
     git::{Blob, Blobs, Repository, to_path},
     scan_text,
     tree::{KeyguardIgnore, redact, scan_bytes},
+    wallet::wallet_file,
 };
 
 /// Adds the secrets that are in old versions of the files but not among the findings of `report`.
@@ -39,13 +40,13 @@ fn scan_versions(repo: &Repository, report: &mut Report) -> Result<()> {
         let name = String::from_utf8_lossy(&version.path).into_owned();
         if !scanned.contains_key(&version.blob) {
             let hits = match blobs.read(&version.blob)? {
-                Blob::Content(bytes) => scan_bytes(&bytes).inspect(|_| report.versions += 1),
-                Blob::TooLarge => {
+                Blob::Content(bytes) => scan_bytes(&name, &bytes).inspect(|_| report.versions += 1),
+                Blob::TooLarge(start) => {
                     let commit = short_commit(&version.commit);
                     report
                         .skipped
                         .push(format!("{} (commit {commit})", redact(name.clone())));
-                    None
+                    wallet_file(&name, &start).map(|hit| vec![hit])
                 }
                 Blob::Missing => {
                     missing += 1;
@@ -75,6 +76,28 @@ fn scan_versions(repo: &Repository, report: &mut Report) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// Scans what the next commit would contain, not the files on disk.
+pub fn scan_staged(repo: &Repository) -> Result<Report> {
+    let mut report = Report::default();
+    let mut ignored = KeyguardIgnore::new(repo.dir.canonicalize()?);
+    let mut blobs = Blobs::open(repo)?;
+    for (blob, path) in repo.staged()? {
+        if repo.file.is_none() && ignored.matches(&to_path(&path)) {
+            continue;
+        }
+        let name = String::from_utf8_lossy(&path);
+        match blobs.read(&blob)? {
+            Blob::Content(bytes) => report.scan(&name, &bytes, true),
+            Blob::TooLarge(start) => report.scan(&name, &start, false),
+            Blob::Missing => report.errors.push(format!(
+                "{}: the staged content is missing",
+                redact(name.into_owned())
+            )),
+        }
+    }
+    Ok(report)
 }
 
 /// Enough of a commit id for people to find the commit.

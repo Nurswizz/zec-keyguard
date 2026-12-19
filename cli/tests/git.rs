@@ -431,3 +431,81 @@ fn a_hostile_repository_runs_no_code() {
         .output();
     assert!(marker.exists());
 }
+
+fn staged(repo: &Repo) -> Command {
+    let mut cmd = keyguard(repo.path());
+    cmd.args(["--staged", "--json"]);
+    cmd
+}
+
+#[test]
+fn only_staged_content_is_scanned_before_a_commit() {
+    let repo = Repo::new();
+    repo.write("old.txt", SEED);
+    repo.commit();
+    repo.write("unstaged.txt", SEED);
+    staged(&repo).assert().code(0).stdout("[]\n");
+
+    // What is staged counts, even if the file on disk is clean again.
+    repo.write("app/.env", format!("A=1\nSEED={SEED}\n"));
+    repo.git(&["add", "app/.env"]);
+    repo.write("app/.env", "A=1\n");
+    staged(&repo).assert().code(1).stdout(
+        "[{\"path\":\"app/.env\",\"line\":2,\"kind\":\"seed_phrase\",\"severity\":\"critical\"}]\n",
+    );
+
+    repo.write(".keyguardignore", "/app/\n");
+    staged(&repo).assert().code(0);
+}
+
+#[test]
+fn staged_works_for_the_first_commit_and_for_a_deleted_file() {
+    let repo = Repo::new();
+    repo.write("a.txt", SEED);
+    repo.git(&["add", "-A"]);
+    staged(&repo).assert().code(1);
+
+    repo.commit();
+    repo.git(&["rm", "-q", "a.txt"]);
+    staged(&repo).assert().code(0);
+}
+
+#[cfg(unix)]
+#[test]
+fn as_a_hook_it_stops_a_commit_with_a_key() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = Repo::new();
+    repo.write("a.txt", "clean");
+    repo.commit();
+    let bin = assert_cmd::cargo::cargo_bin("keyguard");
+    repo.write(
+        ".git/hooks/pre-commit",
+        format!("#!/bin/sh\nexec '{}' --staged\n", bin.display()),
+    );
+    let hook = repo.path().join(".git/hooks/pre-commit");
+    fs::set_permissions(hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let commit = |args: &[&str]| {
+        process::Command::new("git")
+            .current_dir(repo.path())
+            .envs(GIT_ENV)
+            .args(["commit", "-q", "-m", "change"])
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+
+    // With -a git stages into a temporary index, which only the hook is told about.
+    repo.write("a.txt", SEED);
+    assert!(!commit(&["-a"]));
+    repo.write("a.txt", "still clean");
+    assert!(commit(&["-a"]));
+}
+
+#[test]
+fn staged_and_history_do_not_mix() {
+    let repo = Repo::new();
+    staged(&repo).arg("--history").assert().code(2);
+}

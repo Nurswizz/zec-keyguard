@@ -16,11 +16,13 @@ Zcash Build Weekend 2026. Category: Developer Tools & Infrastructure. Challenge:
 
 **How does it work?**
 
-1. `keyguard` scans a folder on your machine. A candidate counts only if it decodes with a valid checksum, so a random string that looks like a key is not reported.
+1. `keyguard` scans a folder on your machine. A candidate counts only if it decodes with a valid checksum, so a random string that looks like a key is not reported. It also recognises whole wallet files of zcashd and Zingo, and viewing keys inside SQLite databases.
 2. It prints the file, line, kind and severity. It never prints the key.
 3. On the website you paste that result, pay in ZEC and get a report: what each leak exposes, what to do first, how to clean git history and how to prevent a repeat.
 
-The scanner is free and works offline. It also runs as a GitHub Action.
+The scanner is free and works offline. It can run before every commit, so a key never gets into git, and as a GitHub Action that marks the line in the pull request.
+
+You can also buy the report without leaving the terminal: `keyguard --report` shows the QR code, waits for the payment and prints the report.
 
 **It can pay for its own AI.** With `AUTO_TOPUP=true` the site sends part of the ZEC it earns to its Overpay account when credits run low, within a daily cap and above a reserve that always stays in the wallet. The home page shows what was earned and spent. This is off by default.
 
@@ -40,14 +42,14 @@ The scanner is free and works offline. It also runs as a GitHub Action.
 | ZIP-321 | Payment requests |
 | [Overpay](https://overpay.com) | AI inference for the report |
 
-**What stays private?** Your code and your keys never leave your machine. The payment is shielded.
+**What stays private?** Your code and your keys never leave your machine. The scanner uses the network only with `--report`, and then sends the same four fields as the website. The payment is shielded.
 
 **Who can access what?** Our server stores the path, line, kind and severity of each finding, and the AI model receives the same four fields. File paths can be revealing, so check them before ordering. Anyone who has the order link can open that report.
 
 | Protection | Comes from |
 |---|---|
 | Sender, amount and address hidden on chain | Zcash |
-| Keys not uploaded | The scanner works offline, and the website sends only four fields |
+| Keys not uploaded | Scanning works offline, and an order has only four fields |
 | Order stays private | An unguessable link; you trust our server |
 
 ## 4. Installation
@@ -92,6 +94,28 @@ cargo run --manifest-path cli/Cargo.toml -- /path/to/project --json   # for the 
 
 Add `--history` to also search every past version in git: a key deleted from the code is still in the old commits.
 
+**Before every commit.** With `keyguard` in your `PATH`, run this in your repository. A commit with a key is then refused:
+
+```bash
+printf '#!/bin/sh\nexec keyguard --staged\n' > .git/hooks/pre-commit
+chmod +x .git/hooks/pre-commit
+```
+
+This replaces an existing pre-commit hook. If you have one, add the `keyguard --staged` line to it instead.
+
+**Buy the report from the terminal** (needs `curl`; the site address is `http://localhost:3100` unless you set it):
+
+```bash
+keyguard --report --site https://your-site.example . > report.md
+```
+
+**In GitHub Actions:**
+
+```yaml
+- uses: actions/checkout@v7
+- uses: Nurswizz/zec-keyguard@main
+```
+
 Exit codes: 0 clean, 1 leaks found, 2 error. List files to skip in `.keyguardignore`.
 
 **Website in demo mode** (the payment and the report are simulated, and the page says so)
@@ -123,6 +147,8 @@ cd web && npm test
 
 ## 7. Project Limitations
 
+- Wallet files are recognised only for zcashd and Zingo (and the older Zecwallet Lite). An encrypted wallet file is reported too.
+- `--report` does not work in the Docker container of the scanner, which has no network on purpose.
 - Secrets in base64 or hex, split across lines, or inside archives are not found. Only English seed phrases are recognised.
 - The 12-word seed phrase checksum is short, so a rare false alarm is possible.
 - The AI report is advice, not a security audit.

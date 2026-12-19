@@ -1,8 +1,9 @@
 //! Runs the installed git. Only plumbing commands are used: they ignore pagers, filters and diff drivers.
 
 use std::{
+    env,
     io::{self, BufRead, BufReader, Read, Write},
-    path::{Path, PathBuf},
+    path::{self, Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
 
@@ -104,7 +105,7 @@ impl Repository {
         };
         let answer =
             output(git(dir).args(["rev-parse", "--is-shallow-repository", "--show-prefix"]))
-                .context("cannot read the git history")?;
+                .context("cannot read the git repository")?;
         let (shallow, prefix) = answer
             .strip_suffix(b"\n")
             .and_then(|answer| answer.split_at_checked(answer.iter().position(|&b| b == b'\n')?))
@@ -157,6 +158,35 @@ impl Repository {
         Ok(())
     }
 
+    /// The id and path of each file that the next commit adds or changes.
+    pub(crate) fn staged(&self) -> Result<Vec<(String, Vec<u8>)>> {
+        let head = output(git(&self.dir).args(["rev-parse", "-q", "--verify", "HEAD"]))
+            // Before the first commit everything is compared with the empty tree.
+            .or_else(|_| output(git(&self.dir).args(["hash-object", "-t", "tree", "--stdin"])))?;
+        let mut diff = git(&self.dir);
+        // "git commit -a" stages into a temporary index and names it only here.
+        if let Some(index) = env::var_os("GIT_INDEX_FILE") {
+            diff.env("GIT_INDEX_FILE", path::absolute(index)?);
+        }
+        let list = output(
+            diff.args(["diff-index", "--cached", "--raw", "-z"])
+                .args(["--no-abbrev", "--no-renames"])
+                .arg(String::from_utf8(head)?.trim())
+                .arg("--"),
+        )?;
+
+        let mut list = &list[..];
+        let mut files = Vec::new();
+        while let Some(entry) = next_token(&mut list)? {
+            let path = next_token(&mut list)?.context("git diff-index stopped early")?;
+            let entry = String::from_utf8(entry)?;
+            if let (Some(blob), Some(path)) = (added_blob(&entry), self.relative(&path)) {
+                files.push((blob.to_owned(), path.to_owned()));
+            }
+        }
+        Ok(files)
+    }
+
     fn relative<'a>(&self, path: &'a [u8]) -> Option<&'a [u8]> {
         let path = path.strip_prefix(&self.prefix[..])?;
         self.file
@@ -184,7 +214,8 @@ fn added_blob(entry: &str) -> Option<&str> {
 
 pub enum Blob {
     Content(Vec<u8>),
-    TooLarge,
+    /// The first [`MAX_FILE_BYTES`].
+    TooLarge(Vec<u8>),
     Missing,
 }
 
@@ -224,15 +255,16 @@ impl Blobs {
             .and_then(|size| size.parse().ok())
             .context("git cat-file stopped early, try git fsck")?;
 
+        let mut bytes = Vec::new();
+        let start = size.min(MAX_FILE_BYTES);
+        (&mut self.contents).take(start).read_to_end(&mut bytes)?;
         // The content is followed by a newline.
-        let mut content = (&mut self.contents).take(size + 1);
-        if size > MAX_FILE_BYTES {
-            io::copy(&mut content, &mut io::sink())?;
-            return Ok(Blob::TooLarge);
-        }
-        let mut bytes = Vec::with_capacity(size as usize + 1);
-        content.read_to_end(&mut bytes)?;
-        bytes.pop();
-        Ok(Blob::Content(bytes))
+        let rest = size - start + 1;
+        io::copy(&mut (&mut self.contents).take(rest), &mut io::sink())?;
+        Ok(if size > MAX_FILE_BYTES {
+            Blob::TooLarge(bytes)
+        } else {
+            Blob::Content(bytes)
+        })
     }
 }

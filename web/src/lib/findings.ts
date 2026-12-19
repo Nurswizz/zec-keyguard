@@ -10,6 +10,11 @@ interface KindInfo {
 }
 
 export const KIND_INFO: Record<FindingKind, KindInfo> = {
+  wallet_file: {
+    label: "Wallet file",
+    power: "spend",
+    risk: "Usually holds the keys of the whole wallet. Without a strong password, anyone who has the file can take everything.",
+  },
   seed_phrase: {
     label: "Seed phrase",
     power: "spend",

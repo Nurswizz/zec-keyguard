@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
-    fs,
-    io::ErrorKind,
+    fs::{self, File},
+    io::{self, ErrorKind, Read},
     path::{MAIN_SEPARATOR_STR, Path, PathBuf},
 };
 
@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use ignore::{Match, WalkBuilder, gitignore::Gitignore};
 use serde::Serialize;
 
-use crate::{Hit, Kind, Severity, git::tracked_files, scan_text};
+use crate::{Hit, Kind, Severity, git::tracked_files, scan_binary, scan_text, wallet::wallet_file};
 
 /// Larger files are skipped and listed in [`Report::skipped`].
 pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
@@ -166,25 +166,38 @@ impl KeyguardIgnore {
 
 fn scan_file(root: &Path, file: &Path, report: &mut Report) {
     let name = relative(root, file);
-    let shown = redact(name.clone());
-    report.add(&shown, scan_text(&name));
-
-    if fs::metadata(file).is_ok_and(|meta| meta.len() > MAX_FILE_BYTES) {
-        report.skipped.push(shown);
-        return;
-    }
-    match fs::read(file) {
-        Ok(bytes) => {
-            if let Some(hits) = scan_bytes(&bytes) {
-                report.scanned += 1;
-                report.add(&shown, hits);
-            }
+    match read_start(file) {
+        Ok((bytes, whole)) => report.scan(&name, &bytes, whole),
+        Err(error) => {
+            report.scan(&name, &[], true);
+            report.errors.push(format!("{}: {error}", redact(name)));
         }
-        Err(error) => report.errors.push(format!("{shown}: {error}")),
     }
 }
 
+/// The first [`MAX_FILE_BYTES`], and whether that is the whole file.
+fn read_start(file: &Path) -> io::Result<(Vec<u8>, bool)> {
+    let mut file = File::open(file)?;
+    let mut bytes = Vec::new();
+    (&mut file).take(MAX_FILE_BYTES).read_to_end(&mut bytes)?;
+    let whole = file.read(&mut [0])? == 0;
+    Ok((bytes, whole))
+}
+
 impl Report {
+    /// Scans the name and the content of a file. Of a file over the limit only the start is given.
+    pub(crate) fn scan(&mut self, name: &str, content: &[u8], whole: bool) {
+        let shown = redact(name.to_owned());
+        self.add(&shown, scan_text(name));
+        if !whole {
+            self.add(&shown, wallet_file(name, content).into_iter().collect());
+            self.skipped.push(shown);
+        } else if let Some(hits) = scan_bytes(name, content) {
+            self.scanned += 1;
+            self.add(&shown, hits);
+        }
+    }
+
     fn add(&mut self, path: &str, hits: Vec<Hit>) {
         for Hit { line, kind, id } in hits {
             self.secrets.insert(id);
@@ -217,10 +230,17 @@ pub(crate) fn redact(text: String) -> String {
     }
 }
 
-/// Returns nothing for binary content, by the same test git uses: a NUL byte near the start.
-pub(crate) fn scan_bytes(bytes: &[u8]) -> Option<Vec<Hit>> {
-    let is_binary = bytes.iter().take(8000).any(|&b| b == 0);
-    (!is_binary).then(|| scan_text(&String::from_utf8_lossy(bytes)))
+/// Returns nothing for binary content without a key. The test for binary is the one git uses: a NUL
+/// byte near the start.
+pub(crate) fn scan_bytes(name: &str, bytes: &[u8]) -> Option<Vec<Hit>> {
+    if !bytes.iter().take(8000).any(|&b| b == 0) {
+        return Some(scan_text(&String::from_utf8_lossy(bytes)));
+    }
+    let hits = match wallet_file(name, bytes) {
+        Some(hit) => vec![hit],
+        None => scan_binary(bytes),
+    };
+    (!hits.is_empty()).then_some(hits)
 }
 
 #[cfg(test)]

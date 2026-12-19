@@ -1,5 +1,5 @@
 name: zec-keyguard
-description: Fails the build when Zcash keys or seed phrases are found in the checked-out repository
+description: Fails the build and marks the line when Zcash keys, seed phrases or wallet files are found
 
 inputs:
   path:
@@ -29,4 +29,4 @@ runs:
           false) set -- ;;
           *) echo 'error: the history input must be "true" or "false"' >&2; exit 2 ;;
         esac
-        "$RUNNER_TEMP/keyguard/release/keyguard" "$@" -- "$SCAN_PATH"
+        "$RUNNER_TEMP/keyguard/release/keyguard" --github "$@" -- "$SCAN_PATH"

@@ -138,3 +138,72 @@ fn a_secret_given_as_an_argument_is_not_echoed() {
         assert!(!String::from_utf8(out.stderr).unwrap().contains("abandon"));
     }
 }
+
+/// The start of a Berkeley DB btree file and one record name, as zcashd writes them.
+fn zcashd_wallet() -> Vec<u8> {
+    let mut file = vec![0; 12];
+    file.extend([0x62, 0x31, 0x05, 0x00]);
+    file.resize(4096, 0);
+    file.extend(b"\x0emnemonicphrase\x01\x02");
+    file
+}
+
+#[test]
+fn wallet_files_are_found_by_their_content() {
+    let dir = tempdir().unwrap();
+    let mut zingo = 43u64.to_le_bytes().to_vec();
+    zingo.extend([1, 2, 3]);
+    fs::write(dir.path().join("backup.bin"), zcashd_wallet()).unwrap();
+    fs::write(dir.path().join("zingo-wallet-1.dat"), zingo).unwrap();
+    // Only the name or only the database format is not enough.
+    fs::write(dir.path().join("zingo-wallet.dat"), "just text").unwrap();
+    fs::write(dir.path().join("other.db"), &zcashd_wallet()[..4096]).unwrap();
+    keyguard(dir.path()).assert().code(1).stdout(
+        "backup.bin:1: critical wallet_file\nzingo-wallet-1.dat:1: critical wallet_file\n2 leaks found, 3 files scanned\n",
+    );
+}
+
+#[test]
+fn a_wallet_file_over_the_size_limit_is_still_found() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("wallet.dat");
+    fs::write(&file, zcashd_wallet()).unwrap();
+    let large = fs::OpenOptions::new().write(true).open(&file).unwrap();
+    large.set_len(zec_keyguard::MAX_FILE_BYTES + 1).unwrap();
+    keyguard(dir.path()).arg("--json").assert().code(1);
+}
+
+#[test]
+fn a_viewing_key_inside_a_binary_database_is_found() {
+    const UFVK: &str = "uview1cgrqnry478ckvpr0f580t6fsahp0a5mj2e9xl7hv2d2jd4ldzy449mwwk2l9yeuts85wjls6hjtghdsy5vhhvmjdw3jxl3cxhrg3vs296a3czazrycrr5cywjhwc5c3ztfyjdhmz0exvzzeyejamyp0cr9z8f9wj0953fzht0m4lenk94t70ruwgjxag2tvp63wn9ftzhtkh20gyre3w5s24f6wlgqxnjh40gd2lxe75sf3z8h5y2x0atpxcyf9t3em4h0evvsftluruqne6w4sm066sw0qe5y8qg423grple5fftxrqyy7xmqmatv7nzd7tcjadu8f7mqz4l83jsyxy4t8pkayytyk7nrp467ds85knekdkvnd7hqkfer8mnqd7pv";
+    let dir = tempdir().unwrap();
+    // SQLite puts columns next to each other: here a "uivk1..." would follow.
+    let content = [b"SQLite format 3\0", UFVK.as_bytes(), b"uivk1x\0"].concat();
+    fs::write(dir.path().join("data.sqlite"), content).unwrap();
+    keyguard(dir.path())
+        .assert()
+        .code(1)
+        .stdout("data.sqlite:1: high unified_full_viewing_key\n1 leak found, 1 file scanned\n");
+}
+
+#[test]
+fn github_annotations_point_at_the_line_in_the_repository() {
+    let dir = tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("app")).unwrap();
+    fs::write(dir.path().join("app/a,b%.env"), format!("\n{SEED}")).unwrap();
+    let mut cmd = Command::cargo_bin("keyguard").unwrap();
+    let out = cmd
+        .current_dir(dir.path())
+        .args(["--github", "./app"])
+        .assert()
+        .code(1)
+        .get_output()
+        .stdout
+        .clone();
+    let shown = String::from_utf8(out).unwrap();
+    assert!(
+        shown.contains("\n::error file=app/a%2Cb%25.env,line=2,title=zec-keyguard::"),
+        "{shown}"
+    );
+    assert!(!shown.contains("abandon"));
+}

@@ -2,6 +2,7 @@
 // `keyguard --json` prints.
 
 export const FINDING_KINDS = [
+  "wallet_file",
   "seed_phrase",
   "sapling_spending_key",
   "transparent_private_key",
