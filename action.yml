@@ -18,9 +18,9 @@ runs:
       working-directory: ${{ github.action_path }}/cli
       run: |
         case "$RUNNER_OS-$RUNNER_ARCH" in
-          Linux-X64) file=keyguard-x86_64-unknown-linux-musl hash=d53fed5849e107381a627fca69edd30e2a19987649a46f9626f3711256b7b399 ;;
-          macOS-ARM64) file=keyguard-aarch64-apple-darwin hash=b0a75f7cfe70b2a57f99d572e44008c00d730ade96040e185cedee3efc9a6619 ;;
-          Windows-X64) file=keyguard-x86_64-pc-windows-msvc.exe hash=01f4054dfc77b4ea477d1ced86975bc70664b3cdd2b8c34cad8548ddf9fdd4e5 ;;
+          Linux-X64) file=keyguard-x86_64-unknown-linux-musl hash=8323faea6bbfb9fbd0e43b1bf2a2cd2455c15180a691799889aea9be825a524d ;;
+          macOS-ARM64) file=keyguard-aarch64-apple-darwin hash=26a37b8d2728c8ac0fa9c17e1331bc07cd1feba652254e3d271713fdcbb92bc4 ;;
+          Windows-X64) file=keyguard-x86_64-pc-windows-msvc.exe hash=349acc0aa5771a88b7373077e80a6a934100577f8d88d0d7ba0f2fbbfcaabcef ;;
         esac
         mkdir -p "$RUNNER_TEMP/keyguard"
         if [ -z "${file:-}" ]; then
@@ -29,7 +29,7 @@ runs:
           exit
         fi
         cd "$RUNNER_TEMP/keyguard"
-        curl -fsSL --retry 3 -o keyguard.exe "https://github.com/Nurswizz/zec-keyguard/releases/download/v0.3.0/$file"
+        curl -fsSL --retry 3 -o keyguard.exe "https://github.com/Nurswizz/zec-keyguard/releases/download/v0.4.1/$file"
         echo "$hash  keyguard.exe" | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi
         [ "$RUNNER_OS" = Windows ] || mv keyguard.exe keyguard
         chmod +x keyguard*
