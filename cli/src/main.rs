@@ -73,7 +73,7 @@ struct Cli {
         long,
         value_name = "URL",
         env = "KEYGUARD_SITE",
-        default_value = "http://localhost:3100",
+        default_value = "https://keyguard-production-c87baf31.up.railway.app",
         hide_env_values = true
     )]
     site: String,

@@ -15,6 +15,8 @@ mkdir leak && echo "seed = \"$(printf 'abandon %.0s' {1..11})about\"" > leak/app
 ./keyguard leak        # app.py:1: critical seed_phrase
 ```
 
+**Buy a real report** for 0.001 ZEC on [our live site](https://keyguard-production-c87baf31.up.railway.app), or with `./keyguard --report leak`.
+
 **Try the paid report without real money:** clone the repository, run `docker compose up`, open http://localhost:3100, press **Load sample**, then **Buy the report with ZEC**. In demo mode the payment arrives by itself.
 
 ## 1. Team
@@ -133,10 +135,10 @@ chmod +x .git/hooks/pre-commit
 
 This replaces an existing pre-commit hook. If you have one, add the `keyguard --staged` line to it instead.
 
-**Buy the report from the terminal** (needs `curl`; the site address is `http://localhost:3100` unless you set it):
+**Buy the report from the terminal** (needs `curl`; it orders on [our site](https://keyguard-production-c87baf31.up.railway.app) unless you set another with `--site`):
 
 ```bash
-keyguard --report --site https://your-site.example . > report.md
+keyguard --report . > report.md
 ```
 
 **Other ways to use it**
@@ -151,14 +153,14 @@ Accept only worthless keys, such as test keys. `.keyguard-baseline` has a short 
 **For AI agents (MCP).** The agent can scan the folder it was started in and order the report. It never gets the keys from keyguard and cannot pay: you approve and pay.
 
 ```bash
-claude mcp add keyguard -- keyguard --mcp --site https://your-site.example
+claude mcp add keyguard -- keyguard --mcp
 ```
 
 **With [pre-commit](https://pre-commit.com)** (needs Rust, the first run builds the scanner):
 
 ```yaml
 - repo: https://github.com/Nurswizz/zec-keyguard
-  rev: main # or a commit
+  rev: v0.4.0
   hooks: [{id: keyguard}]
 ```
 
