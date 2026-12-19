@@ -15,7 +15,7 @@ export function createRateLimit(limit: number, now: () => number) {
     }
     const count = (counts.get(key) ?? 0) + 1;
     counts.set(key, count);
-    if (count > limit) throw new HttpError(429, "Too many orders at the moment. Please try again in a minute.");
+    if (count > limit) throw new HttpError(429, "Too many requests at the moment. Please try again in a minute.");
   };
 }
 

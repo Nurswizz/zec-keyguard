@@ -107,7 +107,7 @@ node -e "new (require('node:sqlite').DatabaseSync)('data/orders.db').exec(\"UPDA
 node -e "new (require('node:sqlite').DatabaseSync)('data/orders.db').exec('DELETE FROM allowance')"
 ```
 
-Если сайт стоит за своим прокси (nginx, Caddy), добавьте `TRUST_PROXY=true`: лимит в 30 заказов в минуту станет отдельным для каждого IP. Без прокси не включайте.
+Если сайт стоит за своим прокси (nginx, Caddy) или туннелем (cloudflared), добавьте `TRUST_PROXY=true`: лимит в 30 заказов и 300 проверок заказа в минуту станет отдельным для каждого IP. Без прокси не включайте.
 
 ## Безопасность
 

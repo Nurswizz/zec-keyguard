@@ -12,6 +12,8 @@ import { createTopUp } from "#lib/server/topup";
 import { createZecd } from "#lib/server/zecd";
 
 const ORDERS_PER_MINUTE = 30;
+/** An open order page asks every few seconds, and each answer can cost a call to the wallet. */
+const READS_PER_MINUTE = 300;
 
 let services: ReturnType<typeof build> | undefined;
 
@@ -28,7 +30,8 @@ function build() {
   const zecd = live && createZecd(live);
   const account = live ? createOverpayAccount(live.overpayToken) : createDemoAccount(store);
   const topUp = createTopUp({ store, spender: zecd ?? createDemoSpender(store, now), account, rules, now });
-  const checkRate = createRateLimit(ORDERS_PER_MINUTE, now);
+  const checkOrders = createRateLimit(ORDERS_PER_MINUTE, now);
+  const checkReads = createRateLimit(READS_PER_MINUTE, now);
 
   return {
     orders: createOrders({
@@ -44,6 +47,7 @@ function build() {
       defer: after,
     }),
     economics: createEconomics({ store, account, reconcile: topUp.reconcile, autoTopUp: rules !== null, demo, now }),
-    limitOrders: (request: Request) => checkRate(clientKey(request.headers, trustProxy)),
+    limitOrders: (request: Request) => checkOrders(clientKey(request.headers, trustProxy)),
+    limitReads: (request: Request) => checkReads(clientKey(request.headers, trustProxy)),
   };
 }
