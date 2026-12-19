@@ -59,8 +59,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: |
           mkdir clean leak
-          echo "PORT=8080" > clean/.env
-          echo "SEED=\"$(printf 'abandon %.0s' {1..11})about\"" > leak/.env
+          echo "PORT=8080" > clean/app.py
+          echo "SEED=\"$(printf 'abandon %.0s' {1..11})about\"" > leak/app.py
       - uses: ./
         with:
           path: clean
