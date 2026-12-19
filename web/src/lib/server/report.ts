@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import { ApiError, Client, NotSettled } from "@overpay/sdk";
 import type { Finding, FindingKind } from "#lib/contract";
 import type { Language, LiveConfig } from "#lib/server/config";
@@ -61,6 +62,15 @@ export function createOverpayReporter(
 ): Reporter {
   const client = new Client({ baseUrl, token: overpayToken, timeoutMs: 20_000, retryAmbiguousWrites: true });
 
+  /** Overpay delivers a moment before it returns the unused part, so the full ceiling may not be the real cost yet. */
+  async function finalCents(orderId: string, cents: number): Promise<number> {
+    for (let i = 0; i < 8 && cents >= maxCents; i++) {
+      await setTimeout(1_000);
+      cents = (await client.orders.get(orderId).catch(() => null))?.settled_amount_cents ?? cents;
+    }
+    return cents;
+  }
+
   return async (findings, purchaseKey) => {
     const data = findings.map(({ path, line, kind, severity }) => ({ path, line, kind, severity }));
     try {
@@ -80,7 +90,7 @@ export function createOverpayReporter(
       const { state, order } = await client.wait(orderId, { timeoutMs: 120_000 }).wait();
       if (state !== "done") throw new Error("The report is still being written");
       const text = readDelivery(order.fulfillment_status, order.delivered_content);
-      return { text, cents: order.settled_amount_cents };
+      return { text, cents: await finalCents(orderId, order.settled_amount_cents) };
     } catch (error) {
       const refused = error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 409, 429].includes(error.status);
       if (refused || error instanceof NotSettled) throw new PurchaseFailed("refused", { cause: error });

@@ -40,6 +40,19 @@ test("buys one capped report and sends findings as data", async (t) => {
   assert.deepEqual(JSON.parse(messages[1].content), findings);
 });
 
+test("reports the real cost when Overpay returns the unused money only after the delivery", async (t) => {
+  const { overpay, reporter } = await setup(t, { error: false, description: "# Отчёт" });
+  const order = (cents: number) => {
+    const body = fixture("orders_show_delivered");
+    const delivered_content = JSON.stringify({ error: false, description: "# Отчёт" });
+    Object.assign(body.data, { delivered_content, delivered_content_type: "application/json", settled_amount_cents: cents });
+    overpay.stub("GET", `/api/v1/orders/${ORDER}`, { status: 200, body });
+  };
+  order(25);
+  setTimeout(() => order(1.2862), 1_500);
+  assert.deepEqual(await reporter(findings, "key-1"), { text: "# Отчёт", cents: 1.2862 });
+});
+
 test("a refused or empty answer is a failed purchase", async (t) => {
   for (const delivered of [
     { error: true, reason_code: "authorization_too_low", description: "x" },
