@@ -66,6 +66,7 @@ fn result(dir: &Path, finding: &Finding) -> Value {
         kind,
         severity,
         commit,
+        ..
     } = finding;
     let full = dir.join(path).display().to_string();
     // The path of a finding is already checked for secrets, the directory is not.

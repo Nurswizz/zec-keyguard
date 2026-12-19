@@ -6,3 +6,5 @@
   language: script
   pass_filenames: false
   always_run: true
+  # pre-commit hides the output of a passed hook, and with it the number of accepted findings.
+  verbose: true

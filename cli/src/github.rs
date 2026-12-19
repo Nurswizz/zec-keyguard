@@ -19,6 +19,7 @@ pub fn print_annotations(
         kind,
         severity,
         commit,
+        ..
     } in findings
     {
         let file = dir.join(path).display().to_string();

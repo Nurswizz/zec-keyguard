@@ -488,6 +488,37 @@ fn staged_works_for_the_first_commit_and_for_a_deleted_file() {
     staged(&repo).assert().code(0);
 }
 
+#[test]
+fn a_baseline_works_for_staged_content_and_the_history() {
+    let repo = Repo::new();
+    repo.write(".env", SEED);
+    repo.git(&["add", "-A"]);
+    keyguard(repo.path())
+        .args(["--staged", "--write-baseline"])
+        .assert()
+        .code(0);
+    staged(&repo)
+        .assert()
+        .code(0)
+        .stdout("[]\n")
+        .stderr("1 accepted finding hidden by .keyguard-baseline\n");
+    repo.commit();
+
+    repo.write(".env", OTHER_SEED);
+    repo.git(&["add", "-A"]);
+    staged(&repo).assert().code(1).stderr("");
+    let leaked = repo.commit();
+    repo.write(".env", "clean");
+    repo.commit();
+    assert_eq!(repo.history(), (1, json!([seed_at(".env", 1, &leaked)])));
+
+    keyguard(repo.path())
+        .args(["--history", "--write-baseline"])
+        .assert()
+        .code(0);
+    assert_eq!(repo.history(), (0, json!([])));
+}
+
 #[cfg(unix)]
 #[test]
 fn as_a_hook_it_stops_a_commit_with_a_key() {

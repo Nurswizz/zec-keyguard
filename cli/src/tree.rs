@@ -24,6 +24,9 @@ pub struct Finding {
     /// The commit that introduced this version of the file. Set only for findings from the history.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// The id of the [`Hit`], for the baseline only.
+    #[serde(skip)]
+    pub(crate) id: u64,
 }
 
 #[derive(Debug, Default)]
@@ -176,7 +179,7 @@ fn scan_file(root: &Path, file: &Path, report: &mut Report) {
 }
 
 /// The first [`MAX_FILE_BYTES`], and whether that is the whole file.
-fn read_start(file: &Path) -> io::Result<(Vec<u8>, bool)> {
+pub(crate) fn read_start(file: &Path) -> io::Result<(Vec<u8>, bool)> {
     let mut file = File::open(file)?;
     let mut bytes = Vec::new();
     (&mut file).take(MAX_FILE_BYTES).read_to_end(&mut bytes)?;
@@ -207,6 +210,7 @@ impl Report {
                 kind,
                 severity: kind.severity(),
                 commit: None,
+                id,
             });
         }
     }

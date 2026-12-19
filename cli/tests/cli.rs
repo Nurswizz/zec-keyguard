@@ -298,3 +298,128 @@ fn sarif_does_not_mix_with_other_outputs() {
             .code(2);
     }
 }
+
+const OTHER_SEED: &str = "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong";
+const BASELINE: &str = ".keyguard-baseline";
+
+/// Exit code, stdout and stderr.
+fn run(dir: &Path, args: &[&str]) -> (i32, String, String) {
+    let out = keyguard(dir).args(args).output().unwrap();
+    (
+        out.status.code().unwrap(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn a_baseline_hides_accepted_keys_and_nothing_else() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("vectors.txt");
+    fs::write(&file, SEED).unwrap();
+    let hidden = "1 accepted finding hidden by .keyguard-baseline\n";
+    let (code, out, err) = run(dir.path(), &["--write-baseline"]);
+    assert_eq!((code, &err[..]), (0, hidden));
+    assert!(out.starts_with("0 leaks found"), "{out}");
+    let baseline = fs::read_to_string(dir.path().join(BASELINE)).unwrap();
+    assert!(
+        baseline.ends_with(" seed_phrase vectors.txt\n"),
+        "{baseline}"
+    );
+    assert!(!baseline.contains("abandon"));
+
+    // Another line or notation is the same key.
+    fs::write(&file, format!("\n\n{}", SEED.replace(' ', ", "))).unwrap();
+    assert_eq!(
+        run(dir.path(), &["--json"]),
+        (0, "[]\n".into(), hidden.into())
+    );
+
+    fs::write(&file, OTHER_SEED).unwrap();
+    let (code, out, err) = run(dir.path(), &["--json"]);
+    assert_eq!((code, &err[..]), (1, ""));
+    assert_eq!(
+        out,
+        "[{\"path\":\"vectors.txt\",\"line\":1,\"kind\":\"seed_phrase\",\"severity\":\"critical\"}]\n"
+    );
+
+    // Accepting one more key keeps the first.
+    assert_eq!(run(dir.path(), &["--write-baseline"]).0, 0);
+    fs::write(&file, format!("{SEED}\n{OTHER_SEED}\n{SEED}")).unwrap();
+    let (code, _, err) = run(dir.path(), &[]);
+    assert_eq!(
+        (code, &err[..]),
+        (0, "3 accepted findings hidden by .keyguard-baseline\n")
+    );
+}
+
+#[test]
+fn no_output_has_the_hash_from_the_baseline() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), SEED).unwrap();
+    run(dir.path(), &["--write-baseline"]);
+    let baseline = fs::read_to_string(dir.path().join(BASELINE)).unwrap();
+    let id = baseline.lines().nth(1).unwrap().split(' ').next().unwrap();
+    let decimal = u64::from_str_radix(id, 16).unwrap().to_string();
+    fs::remove_file(dir.path().join(BASELINE)).unwrap();
+    for args in [&[][..], &["--json"], &["--github"], &["--sarif"]] {
+        let (code, out, err) = run(dir.path(), args);
+        assert_eq!(code, 1);
+        for shown in [out, err] {
+            assert!(!shown.contains(id) && !shown.contains(&decimal), "{shown}");
+        }
+    }
+}
+
+#[test]
+fn a_malformed_baseline_is_an_error_and_is_not_overwritten() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), SEED).unwrap();
+    run(dir.path(), &["--write-baseline"]);
+    let file = dir.path().join(BASELINE);
+    let good = fs::read_to_string(&file).unwrap();
+    let header = good.lines().next().unwrap();
+    for bad in [
+        String::new(),
+        "{}".to_owned(),
+        good.replace("v1", "v2"),
+        good.replacen(header, "", 1),
+        format!("{good}\n"),
+        format!("{good}<<<<<<< HEAD\n"),
+        format!("{good}{SEED}\n"),
+        format!("{header}\n0123456789abcde\n"),
+        format!("{header}\n+123456789abcdef\n"),
+    ] {
+        fs::write(&file, &bad).unwrap();
+        for args in [&[][..], &["--json"], &["--write-baseline"]] {
+            let (code, out, err) = run(dir.path(), args);
+            assert_eq!((code, &out[..]), (2, ""), "{bad}");
+            assert!(err.contains(BASELINE) && !err.contains("abandon"), "{err}");
+        }
+        assert_eq!(fs::read_to_string(&file).unwrap(), bad);
+    }
+    fs::write(&file, b"\xff").unwrap();
+    assert_eq!(run(dir.path(), &[]).0, 2);
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert_eq!(run(dir.path(), &[]).0, 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_baseline_that_is_a_link_or_unreadable_is_an_error() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let dir = tempdir().unwrap();
+    let file = dir.path().join(BASELINE);
+    let target = dir.path().join("target.txt");
+    fs::write(&target, "mine").unwrap();
+    symlink(&target, &file).unwrap();
+    assert_eq!(run(dir.path(), &["--write-baseline"]).0, 2);
+    assert_eq!(fs::read_to_string(&target).unwrap(), "mine");
+
+    fs::remove_file(&file).unwrap();
+    run(dir.path(), &["--write-baseline"]);
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+    assert_eq!(run(dir.path(), &[]).0, 2);
+}
