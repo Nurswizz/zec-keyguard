@@ -28,6 +28,8 @@ The scanner is free and works offline. It also runs as a GitHub Action.
 
 **How does it use Zcash?** It recognises Zcash secrets, and the report is paid for with shielded ZEC. Each order gets its own shielded address, the page shows a ZIP-321 payment link and QR code, and the report starts after 3 confirmations.
 
+**Network:** mainnet. Demo mode uses no network and moves no money.
+
 **Tools and protocols**
 
 | What | Used for |
@@ -120,3 +122,7 @@ cd web && npm test
 **Use of AI:** most of the code was written with Claude Code under the team's direction and checked with automated tests.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the structure.
+
+## License
+
+[MIT](LICENSE)
