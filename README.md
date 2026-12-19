@@ -68,6 +68,8 @@ cargo run --manifest-path cli/Cargo.toml -- /path/to/project          # for peop
 cargo run --manifest-path cli/Cargo.toml -- /path/to/project --json   # for the website
 ```
 
+Add `--history` to also search every past version in git: a key deleted from the code is still in the old commits.
+
 Exit codes: 0 clean, 1 leaks found, 2 error. List files to skip in `.keyguardignore`.
 
 **Website in demo mode** (the payment and the report are simulated, and the page says so)
@@ -91,7 +93,8 @@ cd web && npm test
 
 1. Put a public test seed phrase in an empty folder:
    ```bash
-   mkdir /tmp/leak && echo 'seed = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"' > /tmp/leak/app.py
+   mkdir /tmp/leak
+   echo "seed = \"$(printf 'abandon %.0s' {1..11})about\"" > /tmp/leak/app.py
    ```
 2. Scan it with `--json`. Expected: one `seed_phrase` finding, `critical`, line 1, and no seed words in the output.
 3. Paste the output on http://localhost:3100 and buy the report. In demo mode the payment arrives by itself after about 8 seconds, then the report opens.

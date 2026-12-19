@@ -1,36 +1,49 @@
-use std::{fs, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::ErrorKind,
+    path::{MAIN_SEPARATOR_STR, Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
-use ignore::WalkBuilder;
+use ignore::{Match, WalkBuilder, gitignore::Gitignore};
 use serde::Serialize;
 
-use crate::{Hit, Kind, Severity, scan_text};
+use crate::{Hit, Kind, Severity, git::tracked_files, scan_text};
 
 /// Larger files are skipped and listed in [`Report::skipped`].
 pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 
-/// Mirrors `Finding` in web/src/lib/contract.ts.
+/// Mirrors `Finding` in web/src/lib/contract.ts, which drops `commit`.
 #[derive(Debug, Serialize)]
 pub struct Finding {
     pub path: String,
     pub line: usize,
     pub kind: Kind,
     pub severity: Severity,
+    /// The commit that introduced this version of the file. Set only for findings from the history.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
 }
 
 #[derive(Debug, Default)]
 pub struct Report {
     pub findings: Vec<Finding>,
     pub scanned: usize,
+    /// Different file contents scanned in the git history.
+    pub versions: usize,
     /// Paths of files over [`MAX_FILE_BYTES`].
     pub skipped: Vec<String>,
     /// Files and directories that could not be read.
     pub errors: Vec<String>,
+    pub warnings: Vec<String>,
+    /// Ids of the secrets found in the working tree.
+    pub(crate) secrets: HashSet<u64>,
 }
 
-pub fn scan_tree(root: &Path) -> Result<Report> {
+pub fn scan_tree(path: &Path) -> Result<Report> {
     // The path is left out of the error: someone may paste a secret here by mistake.
-    let root = fs::canonicalize(root).context("cannot open the given path")?;
+    let root = fs::canonicalize(path).context("cannot open the given path")?;
     let mut report = Report::default();
 
     let walk = WalkBuilder::new(&root)
@@ -43,10 +56,12 @@ pub fn scan_tree(root: &Path) -> Result<Report> {
         .sort_by_file_name(|a, b| a.cmp(b))
         .build();
 
+    let mut seen = HashSet::new();
     for entry in walk {
         match entry {
             Ok(entry) if entry.file_type().is_some_and(|t| t.is_file()) => {
-                scan_file(&root, entry.path(), &mut report)
+                scan_file(&root, entry.path(), &mut report);
+                seen.insert(entry.into_path());
             }
             Ok(_) => {}
             Err(error) => {
@@ -57,7 +72,96 @@ pub fn scan_tree(root: &Path) -> Result<Report> {
             }
         }
     }
+
+    if root.is_dir() {
+        match tracked_files(path) {
+            Ok(files) => scan_tracked(&root, &files, seen, &mut report),
+            Err(error) if root.ancestors().any(|dir| dir.join(".git").exists()) => {
+                report.warnings.push(format!(
+                    "committed files that .gitignore matches were not scanned: {error:#}"
+                ));
+            }
+            Err(_) => {}
+        }
+    }
     Ok(report)
+}
+
+/// Scans the tracked files that the walk left out because .gitignore matches them.
+fn scan_tracked(root: &Path, files: &[PathBuf], mut seen: HashSet<PathBuf>, report: &mut Report) {
+    let mut ignored = KeyguardIgnore::new(root.to_owned());
+    for name in files {
+        let file = root.join(name);
+        if seen.contains(&file) || ignored.matches(name) {
+            continue;
+        }
+        match fs::canonicalize(&file) {
+            // A different real path means a symlink, which may lead out of the tree.
+            Ok(real) if real == file && file.is_file() => scan_file(root, &file, report),
+            Err(error)
+                if !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+            {
+                report
+                    .errors
+                    .push(format!("{}: {error}", redact(relative(root, &file))));
+            }
+            _ => {}
+        }
+        seen.insert(file);
+    }
+}
+
+/// Applies the .keyguardignore files to paths that the walk does not visit and that may be deleted.
+pub(crate) struct KeyguardIgnore {
+    root: PathBuf,
+    rules: HashMap<PathBuf, Gitignore>,
+    directories: HashMap<PathBuf, bool>,
+}
+
+impl KeyguardIgnore {
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            rules: HashMap::new(),
+            directories: HashMap::new(),
+        }
+    }
+
+    /// Takes the path of a file, relative to the root.
+    pub fn matches(&mut self, name: &Path) -> bool {
+        let file = self.root.join(name);
+        file.parent().is_some_and(|dir| self.directory_matches(dir))
+            || self.rule_matches(&file, false)
+    }
+
+    /// As in git, nothing below an ignored directory can be included again.
+    fn directory_matches(&mut self, dir: &Path) -> bool {
+        if !dir.starts_with(&self.root) || dir == self.root {
+            return false;
+        }
+        if let Some(&known) = self.directories.get(dir) {
+            return known;
+        }
+        let matches = dir.parent().is_some_and(|dir| self.directory_matches(dir))
+            || self.rule_matches(dir, true);
+        self.directories.insert(dir.to_owned(), matches);
+        matches
+    }
+
+    /// The nearest .keyguardignore with a matching rule decides.
+    fn rule_matches(&mut self, path: &Path, is_dir: bool) -> bool {
+        for dir in path.ancestors().skip(1) {
+            let rules = self
+                .rules
+                .entry(dir.to_owned())
+                .or_insert_with(|| Gitignore::new(dir.join(".keyguardignore")).0);
+            match rules.matched(path, is_dir) {
+                Match::None => {}
+                matched => return matched.is_ignore(),
+            }
+        }
+        false
+    }
 }
 
 fn scan_file(root: &Path, file: &Path, report: &mut Report) {
@@ -70,10 +174,11 @@ fn scan_file(root: &Path, file: &Path, report: &mut Report) {
         return;
     }
     match fs::read(file) {
-        Ok(bytes) if is_binary(&bytes) => {}
         Ok(bytes) => {
-            report.scanned += 1;
-            report.add(&shown, scan_text(&String::from_utf8_lossy(&bytes)));
+            if let Some(hits) = scan_bytes(&bytes) {
+                report.scanned += 1;
+                report.add(&shown, hits);
+            }
         }
         Err(error) => report.errors.push(format!("{shown}: {error}")),
     }
@@ -81,13 +186,16 @@ fn scan_file(root: &Path, file: &Path, report: &mut Report) {
 
 impl Report {
     fn add(&mut self, path: &str, hits: Vec<Hit>) {
-        self.findings
-            .extend(hits.into_iter().map(|Hit { line, kind }| Finding {
+        for Hit { line, kind, id } in hits {
+            self.secrets.insert(id);
+            self.findings.push(Finding {
                 path: path.to_owned(),
                 line,
                 kind,
                 severity: kind.severity(),
-            }));
+                commit: None,
+            });
+        }
     }
 }
 
@@ -97,11 +205,11 @@ fn relative(root: &Path, file: &Path) -> String {
         // The root itself is a file.
         _ => Path::new(file.file_name().unwrap_or_default()),
     };
-    path.display().to_string()
+    path.display().to_string().replace(MAIN_SEPARATOR_STR, "/")
 }
 
 /// File names can hold secrets too.
-fn redact(text: String) -> String {
+pub(crate) fn redact(text: String) -> String {
     if scan_text(&text).is_empty() {
         text
     } else {
@@ -109,7 +217,39 @@ fn redact(text: String) -> String {
     }
 }
 
-/// The same test git uses: a NUL byte near the start.
-fn is_binary(bytes: &[u8]) -> bool {
-    bytes.iter().take(8000).any(|&b| b == 0)
+/// Returns nothing for binary content, by the same test git uses: a NUL byte near the start.
+pub(crate) fn scan_bytes(bytes: &[u8]) -> Option<Vec<Hit>> {
+    let is_binary = bytes.iter().take(8000).any(|&b| b == 0);
+    (!is_binary).then(|| scan_text(&String::from_utf8_lossy(bytes)))
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::tempdir;
+
+    use super::*;
+
+    #[test]
+    fn keyguardignore_rules_work_for_paths_that_do_not_exist() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("repo");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(dir.path().join(".keyguardignore"), "/repo/above.txt\n").unwrap();
+        fs::write(root.join(".keyguardignore"), "*.vec\n/gone/\n!keep.vec\n").unwrap();
+        fs::write(root.join("sub/.keyguardignore"), "!b.vec\n").unwrap();
+
+        let mut ignored = KeyguardIgnore::new(root);
+        for (name, expected) in [
+            ("above.txt", true),
+            ("a.vec", true),
+            ("keep.vec", false),
+            ("sub/a.vec", true),
+            ("sub/b.vec", false),
+            ("gone/deep/keep.vec", true),
+            ("sub/gone/a.txt", false),
+            ("gone.txt", false),
+        ] {
+            assert_eq!(ignored.matches(Path::new(name)), expected, "{name}");
+        }
+    }
 }

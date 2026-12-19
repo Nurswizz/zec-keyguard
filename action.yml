@@ -5,6 +5,9 @@ inputs:
   path:
     description: Directory or file to scan, relative to the workspace
     default: "."
+  history:
+    description: Set to "true" to also scan old versions of the files in the git history. Needs actions/checkout with fetch-depth 0, because by default it fetches only the last commit
+    default: "false"
 
 runs:
   using: composite
@@ -19,4 +22,11 @@ runs:
       shell: bash
       env:
         SCAN_PATH: ${{ inputs.path }}
-      run: '"$RUNNER_TEMP/keyguard/release/keyguard" -- "$SCAN_PATH"'
+        HISTORY: ${{ inputs.history }}
+      run: |
+        case "$HISTORY" in
+          true) set -- --history ;;
+          false) set -- ;;
+          *) echo 'error: the history input must be "true" or "false"' >&2; exit 2 ;;
+        esac
+        "$RUNNER_TEMP/keyguard/release/keyguard" "$@" -- "$SCAN_PATH"

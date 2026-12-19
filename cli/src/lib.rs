@@ -1,8 +1,15 @@
 //! Finds Zcash secrets by decoding candidates, not just by matching their prefix.
 
+mod git;
+mod history;
 mod tree;
 
-use std::{collections::HashSet, fmt, sync::LazyLock};
+use std::{
+    collections::HashSet,
+    fmt,
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::LazyLock,
+};
 
 use bech32::{Bech32, primitives::decode::CheckedHrpstring};
 use bip39::{Language, Mnemonic};
@@ -10,6 +17,8 @@ use regex::Regex;
 use serde::Serialize;
 use zcash_address::unified::{Encoding, Ufvk, Uivk};
 
+pub use git::Repository;
+pub use history::{scan_history, short_commit};
 pub use tree::{Finding, MAX_FILE_BYTES, Report, scan_tree};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -61,6 +70,9 @@ impl fmt::Display for Severity {
 pub struct Hit {
     pub line: usize,
     pub kind: Kind,
+    /// A hash that is equal for equal secrets. It is only compared, never printed.
+    #[serde(skip)]
+    pub(crate) id: u64,
 }
 
 /// Length of a ZIP 32 Sapling extended key, spending or full viewing.
@@ -85,29 +97,38 @@ static WORD: LazyLock<Regex> =
 
 pub fn scan_text(text: &str) -> Vec<Hit> {
     let mut found = bech32_keys(text);
-    found.extend(wif_keys(text).map(|at| (at, Kind::TransparentPrivateKey)));
+    found.extend(wif_keys(text).map(|(at, id)| (at, Kind::TransparentPrivateKey, id)));
     found.extend(
         seed_phrases(text)
             .into_iter()
-            .map(|at| (at, Kind::SeedPhrase)),
+            .map(|(at, id)| (at, Kind::SeedPhrase, id)),
     );
-    found.sort_by_key(|(at, _)| *at);
+    found.sort_by_key(|(at, ..)| *at);
 
     let (mut line, mut counted) = (1, 0);
     found
         .into_iter()
-        .map(|(at, kind)| {
+        .map(|(at, kind, id)| {
             line += text[counted..at].matches('\n').count();
             counted = at;
-            Hit { line, kind }
+            Hit { line, kind, id }
         })
         .collect()
 }
 
-fn bech32_keys(text: &str) -> Vec<(usize, Kind)> {
+fn hash(secret: impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    secret.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn bech32_keys(text: &str) -> Vec<(usize, Kind, u64)> {
     BECH32_KEY
         .find_iter(text)
-        .filter_map(|m| Some((m.start(), bech32_kind(m.as_str())?)))
+        .filter_map(|m| {
+            let key = m.as_str();
+            Some((m.start(), bech32_kind(key)?, hash(key.to_lowercase())))
+        })
         .collect()
 }
 
@@ -134,34 +155,29 @@ fn bech32_kind(key: &str) -> Option<Kind> {
 }
 
 /// Tries every position, because a key may be glued to other base58 characters.
-fn wif_keys(text: &str) -> impl Iterator<Item = usize> {
+fn wif_keys(text: &str) -> impl Iterator<Item = (usize, u64)> {
     BASE58_RUN.find_iter(text).flat_map(|run| {
         let key = run.as_str();
-        (0..key.len())
-            .filter(move |&i| is_wif_prefix(&key[i..]))
-            .map(move |i| run.start() + i)
+        (0..key.len()).filter_map(move |i| Some((run.start() + i, hash(wif_prefix(&key[i..])?))))
     })
 }
 
-fn is_wif_prefix(text: &str) -> bool {
+fn wif_prefix(text: &str) -> Option<&str> {
     // The version and length fix the first character: 5 and 9 are uncompressed, K, L and c compressed.
     let length = match text.as_bytes()[0] {
         b'5' | b'9' => 51,
         b'K' | b'L' | b'c' => 52,
-        _ => return false,
+        _ => return None,
     };
-    let Some(payload) = text
-        .get(..length)
-        .and_then(|key| bs58::decode(key).with_check(None).into_vec().ok())
-    else {
-        return false;
-    };
-    matches!(payload[0], 0x80 | 0xEF)
-        && (payload.len() == 33 || payload.len() == 34 && payload[33] == 1)
+    let key = text.get(..length)?;
+    let payload = bs58::decode(key).with_check(None).into_vec().ok()?;
+    let is_wif = matches!(payload[0], 0x80 | 0xEF)
+        && (payload.len() == 33 || payload.len() == 34 && payload[33] == 1);
+    is_wif.then_some(key)
 }
 
 /// Words may be separated by spaces, quotes, commas, digits and the like, which covers arrays and numbered lists.
-fn seed_phrases(text: &str) -> Vec<usize> {
+fn seed_phrases(text: &str) -> Vec<(usize, u64)> {
     let mut words: Vec<(usize, Option<u16>)> = WORD
         .find_iter(text)
         .filter(|m| !m.as_str().starts_with('\\'))
@@ -179,7 +195,8 @@ fn seed_phrases(text: &str) -> Vec<usize> {
         for start in 0..(words.len() + 1).saturating_sub(length) {
             let window = &mut words[start..start + length];
             if is_seed_phrase(window) {
-                found.push(window[0].0);
+                let words: Vec<_> = window.iter().map(|(_, word)| *word).collect();
+                found.push((window[0].0, hash(words)));
                 window.fill((0, None));
             }
         }
@@ -307,6 +324,19 @@ mod tests {
         assert_eq!(findings[0].line, 3);
         let shown = serde_json::to_string(&findings).unwrap();
         assert!(!shown.contains(&UFVK[..20]), "{shown}");
+    }
+
+    #[test]
+    fn the_same_secret_has_the_same_id_in_any_notation() {
+        let id = |text: &str| scan_text(text)[0].id;
+        assert_eq!(
+            id(SEED_24),
+            id(&SEED_24.to_uppercase().replace(' ', "\",\n\""))
+        );
+        assert_eq!(id(UFVK), id(&format!("key={}", UFVK.to_uppercase())));
+        assert_eq!(id(&wif(0x80)), id(&format!("1{}", wif(0x80))));
+        assert_ne!(id(SEED_24), id(&phrase(24)));
+        assert_ne!(id(&wif(0x80)), id(&wif(0xEF)));
     }
 
     #[test]
