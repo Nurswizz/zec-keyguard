@@ -1,4 +1,5 @@
 mod github;
+mod sarif;
 mod shop;
 
 use std::{
@@ -10,7 +11,8 @@ use std::{
 use anyhow::{Result, bail};
 use clap::Parser;
 use zec_keyguard::{
-    Finding, MAX_FILE_BYTES, Report, Repository, scan_history, scan_staged, scan_tree, short_commit,
+    BASELINE_FILE, Baseline, Finding, MAX_FILE_BYTES, Report, Repository, scan_history,
+    scan_staged, scan_tree, short_commit,
 };
 
 /// Finds leaked Zcash keys and seed phrases. The secrets themselves are never printed.
@@ -38,9 +40,20 @@ struct Cli {
     /// Scan only what the next commit would contain, for a git pre-commit hook
     #[arg(long, conflicts_with = "history")]
     staged: bool,
+    /// Accept everything found now, so that later scans report only other keys
+    ///
+    /// Adds the findings to .keyguard-baseline in the scanned directory. Every scan of that directory
+    /// reads the file, hides the keys listed there, wherever they are, and prints how many it hid.
+    /// Accept only keys that are worthless, such as test keys. The file has a short hash of each key,
+    /// not the key, but whoever has a key can check whether it is listed.
+    #[arg(long)]
+    write_baseline: bool,
     /// Also print the findings as GitHub Actions annotations
     #[arg(long, conflicts_with = "json")]
     github: bool,
+    /// Print the findings as SARIF 2.1.0, for GitHub code scanning
+    #[arg(long, conflicts_with_all = ["json", "github", "report"])]
+    sarif: bool,
     /// Buy a report on how to fix the findings, paid in ZEC
     ///
     /// Sends the path, line, kind and severity of each finding to the site, shows a QR code and waits
@@ -74,7 +87,8 @@ fn run() -> Result<ExitCode> {
         Err(help) => help.exit(),
     };
 
-    let report = if cli.staged {
+    let mut baseline = Baseline::open(&cli.path)?;
+    let mut report = if cli.staged {
         scan_staged(&Repository::open(&cli.path)?)?
     } else {
         let repository = cli
@@ -87,6 +101,15 @@ fn run() -> Result<ExitCode> {
         }
         report
     };
+
+    if cli.write_baseline {
+        baseline.accept(&report.findings)?;
+    }
+    let hidden = baseline.hide(&mut report);
+    if hidden > 0 {
+        let plural = if hidden == 1 { "" } else { "s" };
+        eprintln!("{hidden} accepted finding{plural} hidden by {BASELINE_FILE}");
+    }
 
     for warning in &report.warnings {
         eprintln!("warning: {}", warning.escape_debug());
@@ -103,6 +126,8 @@ fn run() -> Result<ExitCode> {
     }
     if cli.json {
         writeln!(stdout(), "{}", serde_json::to_string(&report.findings)?)?;
+    } else if cli.sarif {
+        writeln!(stdout(), "{}", sarif::log(&cli.path, &report)?)?;
     } else if cli.report {
         print_human(&mut stderr().lock(), &report, cli.history)?;
         if !report.findings.is_empty() {
@@ -134,6 +159,7 @@ fn print_human(out: &mut impl Write, report: &Report, history: bool) -> io::Resu
             kind,
             severity,
             commit,
+            ..
         } = finding;
         write!(out, "{}:{line}: {severity} {kind}", path.escape_debug())?;
         if let Some(commit) = commit {

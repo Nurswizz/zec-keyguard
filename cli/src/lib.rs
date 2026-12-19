@@ -1,17 +1,12 @@
 //! Finds Zcash secrets by decoding candidates, not just by matching their prefix.
 
+mod baseline;
 mod git;
 mod history;
 mod tree;
 mod wallet;
 
-use std::{
-    collections::HashSet,
-    fmt,
-    hash::{DefaultHasher, Hash, Hasher},
-    ops::Range,
-    sync::LazyLock,
-};
+use std::{collections::HashSet, fmt, ops::Range, sync::LazyLock};
 
 use base64::{
     Engine, alphabet,
@@ -21,8 +16,10 @@ use bech32::{Bech32, primitives::decode::CheckedHrpstring};
 use bip39::{Language, Mnemonic};
 use regex::{Regex, bytes};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use zcash_address::unified::{Encoding, Ufvk, Uivk};
 
+pub use baseline::{BASELINE_FILE, Baseline};
 pub use git::Repository;
 pub use history::{scan_history, scan_staged, short_commit};
 pub use tree::{Finding, MAX_FILE_BYTES, Report, scan_tree};
@@ -78,7 +75,7 @@ impl fmt::Display for Severity {
 pub struct Hit {
     pub line: usize,
     pub kind: Kind,
-    /// A hash that is equal for equal secrets. It is only compared, never printed.
+    /// A hash that is equal for equal secrets. It is never printed, only a baseline file has it.
     #[serde(skip)]
     pub(crate) id: u64,
 }
@@ -160,10 +157,14 @@ pub(crate) fn scan_binary(content: &[u8]) -> Vec<Hit> {
         .collect()
 }
 
-pub(crate) fn hash(secret: impl Hash) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    secret.hash(&mut hasher);
-    hasher.finish()
+/// Baseline files keep this value, so it must never change. It does not reveal a random secret, but
+/// whoever has the secret can check whether it is in the list.
+pub(crate) fn hash(secret: impl AsRef<[u8]>) -> u64 {
+    let digest = Sha256::new()
+        .chain_update(b"zec-keyguard baseline v1\0")
+        .chain_update(secret)
+        .finalize();
+    u64::from_be_bytes(*digest.first_chunk().unwrap())
 }
 
 fn keys(text: &str) -> Vec<Found> {
@@ -313,7 +314,10 @@ fn seed_phrases(text: &str) -> Vec<(usize, u64)> {
                 .any(|run| run.start <= start && start + length <= run.end);
             let window = &mut words[start..start + length];
             if !(in_long_run && length < 21) && is_seed_phrase(window) {
-                let words: Vec<_> = window.iter().map(|(_, word)| *word).collect();
+                let words: Vec<u8> = window
+                    .iter()
+                    .flat_map(|(_, word)| word.unwrap_or_default().to_be_bytes())
+                    .collect();
                 found.push((window[0].0, hash(words)));
                 window.fill((0, None));
             }
@@ -550,6 +554,12 @@ mod tests {
         assert_eq!(id(&wif(0x80)), id(&format!("1{}", wif(0x80))));
         assert_ne!(id(SEED_24), id(&phrase(24)));
         assert_ne!(id(&wif(0x80)), id(&wif(0xEF)));
+    }
+
+    #[test]
+    fn the_id_of_a_secret_never_changes() {
+        let seed = format!("{}about", "abandon ".repeat(11));
+        assert_eq!(scan_text(&seed)[0].id, 0x793c_d1a3_7977_5520);
     }
 
     #[test]
