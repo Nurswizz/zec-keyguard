@@ -21,7 +21,7 @@ Zcash Build Weekend 2026. Category: Developer Tools & Infrastructure. Challenge:
 
 **How does it work?**
 
-1. `keyguard` scans a folder on your machine. A candidate counts only if it decodes with a valid checksum, so a random string that looks like a key is not reported. It also recognises whole wallet files of zcashd and Zingo, and viewing keys inside SQLite databases.
+1. `keyguard` scans a folder on your machine. A candidate counts only if it decodes with a valid checksum, so a random string that looks like a key is not reported. It also looks inside base64 and hex, joins a key split into several strings, and recognises whole wallet files of zcashd and Zingo, and viewing keys inside SQLite databases.
 2. It prints the file, line, kind and severity. It never prints the key.
 3. On the website you paste that result, pay in ZEC and get a report: what each leak exposes, what to do first, how to clean git history and how to prevent a repeat.
 
@@ -152,16 +152,17 @@ cd web && npm test
 
 **Old commits matter:** on December 19, 2026 keyguard found 220 keys, phrases and wallet files in the git history of open source Zcash projects that were already gone from their current files. Most of them are test data. We did not check whether any of them hold funds.
 
-**Compared with gitleaks**, a popular general secret scanner, on December 19, 2026:
+**Compared with gitleaks**, a popular general secret scanner, on December 20, 2026:
 
-| 56 files with a Zcash secret, 56 more with a broken one | keyguard 0.2.0 | gitleaks 8.30.1, default rules |
+| 56 files with a Zcash secret, 56 more with a broken one | keyguard 0.3.0 | gitleaks 8.30.1, default rules |
 |---|---|---|
 | Secrets found | 56 of 56 | 12 of 56 |
-| False alarms on broken secrets | 7 of 56 | 12 of 56 |
+| False alarms on broken secrets | 2 of 56 | 12 of 56 |
+| Found when hidden in base64, in hex or split into two strings | 8 of 12 | 0 of 12 |
 
 We generated this set ourselves, for the 7 kinds of keys and phrases that keyguard supports, in 8 file types. So it shows what the default rules of gitleaks miss, not which scanner is better overall.
 
-In 15 open source Zcash projects (about 18,600 files, without git history) keyguard reported 309 findings. 306 were correctly formed keys, phrases or wallet files, and 3 were false alarms. Judging by the code around them, the 306 are test and demo data; we did not check whether any hold funds.
+In 15 open source Zcash projects (about 18,600 files, without git history) keyguard reported 338 findings. 335 were correctly formed keys, phrases or wallet files, and 3 were false alarms. Judging by the code around them, the 335 are test and demo data; we did not check whether any hold funds.
 
 The scripts, commands and full tables are in [benchmark](benchmark/README.md).
 
@@ -169,8 +170,8 @@ The scripts, commands and full tables are in [benchmark](benchmark/README.md).
 
 - Wallet files are recognised only for zcashd and Zingo (and the older Zecwallet Lite). An encrypted wallet file is reported too.
 - `--report` does not work in the Docker container of the scanner, which has no network on purpose.
-- Secrets in base64 or hex, split across lines, or inside archives are not found. Only English seed phrases are recognised.
-- Seed phrase checksums are short, so false alarms are possible. A 24-word phrase with a wrong word is usually still reported (about 7 in 10), because a shorter part of it passes the check.
+- Not found: the raw bytes of a phrase in hex, base64 wrapped over several lines, and anything inside archives. Only English seed phrases are recognised.
+- Seed phrase checksums are short, so false alarms are possible. A 24-word phrase with a wrong word is still reported in about 3 of 100 cases, or more often if it is wrapped over several lines.
 - The AI report is advice, not a security audit.
 
 **Tested with real money:** on December 19, 2026 we sold three reports on mainnet for 0.001 ZEC each, the first paid from a browser wallet and the second from [our build of Zingo PC](https://github.com/Nurswizz/zingo-pc-zcashme). The buyer was always us. The reports opened within about two and a half minutes of the site seeing the payment, and the AI cost under 2 cents each. The automatic top-up has so far run only in demo mode and tests.

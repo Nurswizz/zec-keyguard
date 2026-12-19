@@ -9,9 +9,14 @@ use std::{
     collections::HashSet,
     fmt,
     hash::{DefaultHasher, Hash, Hasher},
+    ops::Range,
     sync::LazyLock,
 };
 
+use base64::{
+    Engine, alphabet,
+    engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig},
+};
 use bech32::{Bech32, primitives::decode::CheckedHrpstring};
 use bip39::{Language, Mnemonic};
 use regex::{Regex, bytes};
@@ -98,14 +103,30 @@ static BASE58_RUN: LazyLock<Regex> =
 static WORD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\\[nrt]|[A-Za-z]+|[({}!=;<>&$@%^~?]+").unwrap());
 
+// The shortest secret has about 50 characters, which is 60 and more in base64 and 90 in hex.
+static BASE64_RUN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new("[A-Za-z0-9+/_-]{60,}={0,2}").unwrap());
+static HEX_RUN: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?:[0-9a-fA-F]{2}){45,}").unwrap());
+static BASE64: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::STANDARD,
+    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
+// Where code or JSON splits one value: "a" + "b", "a" "b" or a\nb.
+static GLUE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"["']\s*\+?\s*["']|\\r?\\?n"#).unwrap());
+
+/// Where a secret starts, its kind and its hash.
+type Found = (usize, Kind, u64);
+
 pub fn scan_text(text: &str) -> Vec<Hit> {
-    let mut found = bech32_keys(text);
-    found.extend(wif_keys(text).map(|(at, id)| (at, Kind::TransparentPrivateKey, id)));
-    found.extend(
-        seed_phrases(text)
-            .into_iter()
-            .map(|(at, id)| (at, Kind::SeedPhrase, id)),
-    );
+    let mut found = keys(text);
+    found.extend(phrases(text));
+    let split: Vec<_> = split_keys(text)
+        .into_iter()
+        .filter(|key| !found.contains(key))
+        .collect();
+    found.extend(split);
+    found.extend(encoded_secrets(text));
     found.sort_by_key(|(at, ..)| *at);
 
     let (mut line, mut counted) = (1, 0);
@@ -145,7 +166,70 @@ pub(crate) fn hash(secret: impl Hash) -> u64 {
     hasher.finish()
 }
 
-fn bech32_keys(text: &str) -> Vec<(usize, Kind, u64)> {
+fn keys(text: &str) -> Vec<Found> {
+    let mut found = bech32_keys(text);
+    found.extend(wif_keys(text).map(|(at, id)| (at, Kind::TransparentPrivateKey, id)));
+    found
+}
+
+fn phrases(text: &str) -> impl Iterator<Item = Found> {
+    seed_phrases(text)
+        .into_iter()
+        .map(|(at, id)| (at, Kind::SeedPhrase, id))
+}
+
+/// Keys written as several strings. Phrases are left out, because there the gap is a part of the secret.
+fn split_keys(text: &str) -> Vec<Found> {
+    let mut joined = String::new();
+    // Where each piece starts in the joined text and in the original.
+    let mut pieces = vec![(0, 0)];
+    let mut end = 0;
+    for glue in GLUE.find_iter(text) {
+        joined.push_str(&text[end..glue.start()]);
+        end = glue.end();
+        pieces.push((joined.len(), end));
+    }
+    if pieces.len() == 1 {
+        return Vec::new();
+    }
+    joined.push_str(&text[end..]);
+    keys(&joined)
+        .into_iter()
+        .map(|(at, kind, id)| {
+            let (joined_start, start) =
+                pieces[pieces.partition_point(|(start, _)| *start <= at) - 1];
+            (start + at - joined_start, kind, id)
+        })
+        .collect()
+}
+
+/// Secrets inside base64 or hex that decodes to text, each reported where the encoded run starts.
+fn encoded_secrets(text: &str) -> Vec<Found> {
+    let base64 = BASE64_RUN.find_iter(text).filter_map(|run| {
+        let standard = run.as_str().replace('-', "+").replace('_', "/");
+        Some((run.start(), BASE64.decode(standard).ok()?))
+    });
+    let hex = HEX_RUN.find_iter(text).map(|run| {
+        let hex = run.as_str();
+        let bytes = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap());
+        (run.start(), bytes.collect())
+    });
+    base64
+        .chain(hex)
+        .filter_map(|(at, bytes): (usize, Vec<u8>)| Some((at, String::from_utf8(bytes).ok()?)))
+        .flat_map(|(at, decoded)| {
+            let found: Vec<_> = keys(&decoded)
+                .into_iter()
+                .chain(phrases(&decoded))
+                .collect();
+            found.into_iter().map(move |(_, kind, id)| (at, kind, id))
+        })
+        .collect()
+}
+
+fn bech32_keys(text: &str) -> Vec<Found> {
     BECH32_KEY
         .find_iter(text)
         .filter_map(|m| {
@@ -201,9 +285,12 @@ fn wif_prefix(text: &str) -> Option<&str> {
 
 /// Words may be separated by spaces, quotes, commas, digits and the like, which covers arrays and numbered lists.
 fn seed_phrases(text: &str) -> Vec<(usize, u64)> {
-    let mut words: Vec<(usize, Option<u16>)> = WORD
+    let tokens: Vec<_> = WORD
         .find_iter(text)
         .filter(|m| !m.as_str().starts_with('\\'))
+        .collect();
+    let mut words: Vec<(usize, Option<u16>)> = tokens
+        .iter()
         .map(|m| {
             (
                 m.start(),
@@ -211,13 +298,21 @@ fn seed_phrases(text: &str) -> Vec<(usize, u64)> {
             )
         })
         .collect();
+    let gaps: Vec<String> = tokens
+        .windows(2)
+        .map(|pair| text[pair[0].end()..pair[1].start()].replace(|c: char| c.is_ascii_digit(), ""))
+        .collect();
+    let long = long_runs(&words, &gaps);
 
     let mut found = Vec::new();
     // Longest first, and each word is used once, so a 24-word phrase is not also reported as a 12-word one.
     for length in [24, 21, 18, 15, 12] {
         for start in 0..(words.len() + 1).saturating_sub(length) {
+            let in_long_run = long
+                .iter()
+                .any(|run| run.start <= start && start + length <= run.end);
             let window = &mut words[start..start + length];
-            if is_seed_phrase(window) {
+            if !(in_long_run && length < 21) && is_seed_phrase(window) {
                 let words: Vec<_> = window.iter().map(|(_, word)| *word).collect();
                 found.push((window[0].0, hash(words)));
                 window.fill((0, None));
@@ -225,6 +320,29 @@ fn seed_phrases(text: &str) -> Vec<(usize, u64)> {
         }
     }
     found
+}
+
+/// Runs of 24 to 27 evenly separated words: one long phrase, maybe with a word like "seed" next to it.
+/// When its checksum is wrong, a shorter part of it that passes does so by chance.
+fn long_runs(words: &[(usize, Option<u16>)], gaps: &[String]) -> Vec<Range<usize>> {
+    let mut runs = Vec::new();
+    let mut start = 0;
+    for end in 1..=words.len() {
+        let goes_on = end < words.len()
+            && words[end].1.is_some()
+            && words[end - 1].1.is_some()
+            && (end - 1 == start || gaps[end - 1] == gaps[end - 2]);
+        if goes_on {
+            continue;
+        }
+        if (24..=27).contains(&(end - start)) {
+            runs.push(start..end);
+        }
+        // The word before another kind of gap may also start the next run.
+        let shared = end < words.len() && end - start > 1 && words[end].1.is_some();
+        start = if shared { end - 1 } else { end };
+    }
+    runs
 }
 
 fn is_seed_phrase(window: &[(usize, Option<u16>)]) -> bool {
@@ -256,6 +374,7 @@ fn is_seed_phrase(window: &[(usize, Option<u16>)]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use base64::prelude::{BASE64_STANDARD as STANDARD, BASE64_URL_SAFE_NO_PAD as URL_SAFE_NO_PAD};
     use zcash_address::unified::{Container, Revision};
     use zcash_protocol::consensus::NetworkType;
 
@@ -324,6 +443,77 @@ mod tests {
     }
 
     #[test]
+    fn a_24_word_phrase_with_a_wrong_word_is_not_reported_as_a_shorter_one() {
+        let list = Language::English.word_list();
+        let mut reported = 0;
+        for i in 0..200 {
+            let mut words: Vec<String> = phrase_of(24, i).split(' ').map(String::from).collect();
+            words[(i as usize * 7) % 24] = list[(i as usize * 131 + 5) % 2048].into();
+            if Mnemonic::parse_in_normalized(Language::English, &words.join(" ")).is_ok() {
+                continue;
+            }
+            for text in [
+                format!("SEED=\"{}\"", words.join(" ")),
+                format!("restore --seed {}", words.join(" ")),
+                format!("[\"{}\"]", words.join("\", \"")),
+            ] {
+                reported += kinds(&text).len();
+            }
+        }
+        assert!(reported <= 30, "{reported} of 600");
+    }
+
+    #[test]
+    fn finds_a_short_phrase_next_to_other_words_of_the_list() {
+        let seed = phrase(12);
+        for text in [
+            format!("secret seed phrase {seed}"),
+            format!("restore --seed {seed} --birthday 1"),
+            format!("{seed}\n{}", phrase_of(12, 5)),
+        ] {
+            assert!(!kinds(&text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn finds_secrets_in_base64_and_hex() {
+        let key = sapling("secret-extended-key-main");
+        for (secret, kind) in [
+            (phrase(24), Kind::SeedPhrase),
+            (key, Kind::SaplingSpendingKey),
+            (wif(0x80), Kind::TransparentPrivateKey),
+        ] {
+            let hex: String = secret.bytes().map(|b| format!("{b:02x}")).collect();
+            for encoded in [
+                STANDARD.encode(&secret),
+                STANDARD.encode(format!("{secret}\n")),
+                URL_SAFE_NO_PAD.encode(&secret),
+                hex.to_uppercase(),
+                hex,
+            ] {
+                let hits = scan_text(&format!("a: 1\nseed: {encoded}\n"));
+                assert_eq!(hits.len(), 1, "{encoded}");
+                assert_eq!((hits[0].line, hits[0].kind), (2, kind));
+                assert_eq!(hits[0].id, scan_text(&secret)[0].id);
+            }
+        }
+        assert!(kinds(&STANDARD.encode(corrupt(&wif(0x80)))).is_empty());
+    }
+
+    #[test]
+    fn finds_a_key_split_into_strings() {
+        for key in [sapling("secret-extended-key-main"), wif(0x80), UFVK.into()] {
+            let (a, b) = key.split_at(40);
+            for glue in ["\" + \"", "' +\n    '", "\"\n    \"", "\\n"] {
+                let hits = scan_text(&format!("x\nkey = \"{a}{glue}{b}\""));
+                assert_eq!(hits.len(), 1, "{glue:?}");
+                assert_eq!((hits[0].line, hits[0].id), (2, scan_text(&key)[0].id));
+            }
+        }
+        assert_eq!(kinds(&format!("\"{}\" + \"x\"", wif(0x80))).len(), 1);
+    }
+
+    #[test]
     fn ignores_public_addresses_and_prose() {
         assert!(
             kinds("t1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs uview1 secret-extended-key-main1")
@@ -370,7 +560,15 @@ mod tests {
     }
 
     fn phrase(words: usize) -> String {
-        let entropy: Vec<u8> = (1..=words / 3 * 4).map(|i| (i * 37) as u8).collect();
+        phrase_of(words, 0)
+    }
+
+    fn phrase_of(words: usize, variant: u8) -> String {
+        let entropy: Vec<u8> = (1..=words / 3 * 4)
+            .map(|i| {
+                ((i * 37) as u8).wrapping_mul(variant.wrapping_mul(2).wrapping_add(1)) ^ variant
+            })
+            .collect();
         Mnemonic::from_entropy(&entropy).unwrap().to_string()
     }
 
