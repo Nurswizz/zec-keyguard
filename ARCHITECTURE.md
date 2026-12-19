@@ -21,4 +21,6 @@ keyguard --json / --report ──> web: POST /api/orders ──> zecd (адре�
 
 История git (`--history`): `cli/src/git.rs` запускает установленный git (только служебные команды, без сети и hooks), `cli/src/history.rs` сканирует каждую старую версию файла один раз и не повторяет ключи из рабочей копии. Там же `--staged`: проверка содержимого будущего коммита для pre-commit hook. Готовые файлы собирает `.github/workflows/release.yml` по тегу `v*`.
 
+Что защищено, а что нет: `docs/THREAT_MODEL.md`.
+
 Docker: `compose.yaml` поднимает сайт в demo и даёт сканер без доступа к сети. `compose.live.yaml` добавляет zecd, его порт виден только сайту.

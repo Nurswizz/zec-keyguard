@@ -4,6 +4,19 @@ Finds leaked Zcash keys and seed phrases in source code, and sells an AI report 
 
 Zcash Build Weekend 2026. Category: Developer Tools & Infrastructure. Challenge: Open for Business (Overpay).
 
+![The keyguard check stops a pull request and marks the line with a seed phrase](docs/screenshots/pull-request.png)
+
+**Try it in a minute** on Linux, in bash, with a public test phrase. For Windows and macOS see [Installation](#4-installation).
+
+```bash
+curl -fL -o keyguard https://github.com/Nurswizz/zec-keyguard/releases/latest/download/keyguard-x86_64-unknown-linux-musl
+chmod +x keyguard
+mkdir leak && echo "seed = \"$(printf 'abandon %.0s' {1..11})about\"" > leak/app.py
+./keyguard leak        # app.py:1: critical seed_phrase
+```
+
+**Try the paid report without real money:** clone the repository, run `docker compose up`, open http://localhost:3100, press **Load sample**, then **Buy the report with ZEC**. In demo mode the payment arrives by itself.
+
 ## 1. Team
 
 | Name | Role |
@@ -31,6 +44,16 @@ You can also buy the report without leaving the terminal: `keyguard --report` sh
 
 **It pays for its own AI.** With `AUTO_TOPUP=true` the site sends part of the ZEC it earns to its Overpay account when credits run low, within a daily cap and above a reserve that always stays in the wallet. The home page shows what was earned and spent. This is off by default.
 
+**What it looks like**
+
+| The website | Findings |
+|---|---|
+| ![Home page: only four fields ever leave your machine](docs/screenshots/site.png) | ![Findings grouped by what a leaked key can do](docs/screenshots/findings.png) |
+
+![A finished order in demo mode with the report](docs/screenshots/demo-report.png)
+
+The findings and the report are from demo mode, with sample data.
+
 ## 3. Zcash Integration
 
 **How does it use Zcash?** It recognises Zcash secrets, and the report is paid for with shielded ZEC. Each order gets its own shielded address, the page shows a ZIP-321 payment link and QR code, and the report starts after 3 confirmations.
@@ -56,6 +79,8 @@ You can also buy the report without leaving the terminal: `keyguard --report` sh
 | Sender, amount and address hidden on chain | Zcash |
 | Keys not uploaded | Scanning works offline, and an order has only four fields |
 | Order stays private | An unguessable link; you trust our server |
+
+The [threat model](docs/THREAT_MODEL.md) says what is protected, what is not, and which test proves it.
 
 ## 4. Installation
 
