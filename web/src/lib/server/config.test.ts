@@ -39,3 +39,28 @@ test("bad values are refused without echoing secrets", () => {
     (error: Error) => /ZECD_RPC_USER/.test(error.message) && !/hunter2/.test(error.message),
   );
 });
+
+test("automatic top-up is off unless asked for, with conservative defaults", () => {
+  assert.equal(readConfig(live).topUp, null);
+  assert.equal(readConfig({ ...live, AUTO_TOPUP: "false" }).topUp, null);
+  const defaults = { thresholdCents: 100, amountZat: 1_000_000, dailyCapZat: 3_000_000, reserveZat: 2_000_000 };
+  assert.deepEqual(readConfig({ ...live, AUTO_TOPUP: "true" }).topUp, defaults);
+  assert.deepEqual(readConfig({ DEMO_MODE: "true" }).topUp, defaults, "the demo always simulates it");
+});
+
+test("nonsense top-up settings are refused, even while it is off", () => {
+  const bad = {
+    AUTO_TOPUP: "yes",
+    TOPUP_THRESHOLD_CENTS: "24", // below OVERPAY_MAX_CENTS a report could fail with no top-up due
+    TOPUP_AMOUNT_ZEC: "0",
+    TOPUP_DAILY_CAP_ZEC: "0.009", // below one top-up
+    TOPUP_RESERVE_ZEC: "-1",
+    TRUST_PROXY: "1",
+  };
+  for (const [name, value] of Object.entries(bad)) {
+    assert.throws(() => readConfig({ ...live, [name]: value }), is503(new RegExp(name)), name);
+  }
+  assert.throws(() => readConfig({ ...live, TOPUP_DAILY_CAP_ZEC: "1.1" }), is503(/TOPUP_DAILY_CAP_ZEC/));
+  assert.throws(() => readConfig({ ...live, TOPUP_THRESHOLD_CENTS: "1e9" }), is503(/TOPUP_THRESHOLD_CENTS/));
+  assert.equal(readConfig({ ...live, AUTO_TOPUP: "true", OVERPAY_MAX_CENTS: "200" }).topUp?.thresholdCents, 200);
+});

@@ -1,5 +1,7 @@
 import { HttpError } from "#lib/server/http";
-import { parseZec } from "#lib/server/zec";
+import { formatZec, parseZec } from "#lib/server/zec";
+
+import type { TopUpRules } from "#lib/server/topup";
 
 export type Language = "ru" | "en";
 
@@ -15,6 +17,10 @@ export interface LiveConfig {
 export interface Config {
   priceZat: number;
   language: Language;
+  /** Null when automatic top-up is off. The demo always simulates it. */
+  topUp: TopUpRules | null;
+  /** Whether a reverse proxy in front of the site sets X-Forwarded-For. */
+  trustProxy: boolean;
   /** Null in demo mode, which then uses none of the live settings. */
   live: LiveConfig | null;
 }
@@ -27,11 +33,16 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   const language = env.REPORT_LANGUAGE || "en";
   if (language !== "ru" && language !== "en") throw new HttpError(503, 'REPORT_LANGUAGE must be "ru" or "en".');
 
+  const maxCents = readCents(env, "OVERPAY_MAX_CENTS", 25, 1, 500);
+  const rules = readTopUpRules(env, maxCents);
+  const autoTopUp = readFlag(env, "AUTO_TOPUP");
+  const trustProxy = readFlag(env, "TRUST_PROXY");
+
   if (env.DEMO_MODE === "true") {
     if (env.ZECD_RPC_URL && env.OVERPAY_TOKEN) {
       throw new HttpError(503, "DEMO_MODE=true conflicts with the live ZECD_RPC_URL and OVERPAY_TOKEN. Remove one of them.");
     }
-    return { priceZat, language, live: null };
+    return { priceZat, language, topUp: rules, trustProxy, live: null };
   }
 
   const missing = REQUIRED.filter((name) => !env[name]);
@@ -44,14 +55,12 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
     throw new HttpError(503, "ZECD_RPC_URL must be a plain http(s) URL. Put credentials in ZECD_RPC_USER and ZECD_RPC_PASSWORD.");
   }
-  const maxCents = Number(env.OVERPAY_MAX_CENTS || "25");
-  if (!Number.isInteger(maxCents) || maxCents < 1 || maxCents > 500) {
-    throw new HttpError(503, "OVERPAY_MAX_CENTS must be a whole number from 1 to 500.");
-  }
 
   return {
     priceZat,
     language,
+    topUp: autoTopUp ? rules : null,
+    trustProxy,
     live: {
       rpcUrl,
       rpcUser: env.ZECD_RPC_USER!,
@@ -61,4 +70,42 @@ export function readConfig(env: Record<string, string | undefined>): Config {
       maxCents,
     },
   };
+}
+
+type Env = Record<string, string | undefined>;
+
+// A typo must not empty the wallet, so the daily cap itself has a ceiling.
+const HIGHEST_DAILY_CAP_ZAT = 100_000_000;
+
+function readTopUpRules(env: Env, maxCents: number): TopUpRules {
+  // Below the price ceiling of one report, reports could fail for lack of credits with no top-up due.
+  const thresholdCents = readCents(env, "TOPUP_THRESHOLD_CENTS", Math.max(100, maxCents), maxCents, 10_000);
+  const dailyCapZat = readAmount(env, "TOPUP_DAILY_CAP_ZEC", "0.03", HIGHEST_DAILY_CAP_ZAT);
+  const amountZat = readAmount(env, "TOPUP_AMOUNT_ZEC", "0.01", HIGHEST_DAILY_CAP_ZAT);
+  const reserveZat = readAmount(env, "TOPUP_RESERVE_ZEC", "0.02", Infinity);
+  if (amountZat > dailyCapZat) throw new HttpError(503, "TOPUP_DAILY_CAP_ZEC must be at least TOPUP_AMOUNT_ZEC.");
+  return { thresholdCents, amountZat, dailyCapZat, reserveZat };
+}
+
+function readAmount(env: Env, name: string, fallback: string, highest: number): number {
+  const zat = parseZec(env[name] || fallback);
+  if (!zat || zat > highest) {
+    const limit = highest === Infinity ? "" : ` up to ${formatZec(highest)} ZEC`;
+    throw new HttpError(503, `${name} must be a positive amount${limit} with at most 8 decimals.`);
+  }
+  return zat;
+}
+
+function readCents(env: Env, name: string, fallback: number, lowest: number, highest: number): number {
+  const cents = Number(env[name] || fallback);
+  if (!Number.isInteger(cents) || cents < lowest || cents > highest) {
+    throw new HttpError(503, `${name} must be a whole number from ${lowest} to ${highest}.`);
+  }
+  return cents;
+}
+
+function readFlag(env: Env, name: string): boolean {
+  const value = env[name] || "false";
+  if (value !== "true" && value !== "false") throw new HttpError(503, `${name} must be "true" or "false".`);
+  return value === "true";
 }

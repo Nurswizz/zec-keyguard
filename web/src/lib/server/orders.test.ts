@@ -49,16 +49,18 @@ function setup(write: (findings: Finding[], key: string) => Promise<string> = as
   const clock = { now: 1_000_000 };
   const background: Promise<void>[] = [];
   const keys: string[] = [];
+  const topUps: unknown[] = [];
   const options = {
     store: openStore(":memory:"),
     wallet: chain.wallet,
-    report: (list: Finding[], key: string) => (keys.push(key), write(list, key)),
+    report: async (list: Finding[], key: string) => (keys.push(key), { text: await write(list, key), cents: 6 }),
+    topUp: async () => void topUps.push(null),
     priceZat: PRICE,
     demo: false,
     now: () => clock.now,
     defer: (task: () => Promise<void>) => void background.push(task()),
   };
-  return { chain, clock, keys, options, orders: createOrders(options), settle: () => Promise.all(background) };
+  return { chain, clock, keys, topUps, options, orders: createOrders(options), settle: () => Promise.all(background) };
 }
 
 test("a new order waits for payment with a ZIP-321 request", async () => {
@@ -120,11 +122,14 @@ test("an underpayment does not unlock, re-listing its txid does not add up, a to
   const { id } = await orders.create(findings);
   chain.mine(chain.pay("1", PRICE - 1, "tx"));
   for (let i = 0; i < 6; i++) {
-    assert.equal((await orders.get(id)).status, "awaiting_payment");
+    const order = await orders.get(id);
+    assert.deepEqual([order.status, order.receivedZec], ["awaiting_payment", "0.00999999"]);
+    assert.match(order.paymentUri, /\?amount=0\.00000001$/, "the request asks only for the rest");
     chain.mine();
   }
   chain.mine(chain.pay("1", 1, "tx2"));
-  assert.equal((await orders.get(id)).status, "confirming");
+  const complete = await orders.get(id);
+  assert.deepEqual([complete.status, complete.receivedZec], ["confirming", undefined]);
   chain.mine();
   chain.mine();
   assert.equal((await orders.get(id)).status, "generating");
@@ -192,6 +197,18 @@ test("a failure is retried after a pause with a new purchase, then reported as f
   assert.equal((await context.orders.get(id)).status, "failed");
   assert.equal(context.keys.length, MAX_ATTEMPTS);
   assert.equal(new Set(context.keys).size, MAX_ATTEMPTS);
+  assert.equal(context.topUps.length, MAX_ATTEMPTS, "missing credits are a reason to top up too");
+});
+
+test("the top-up starts after the report is saved, so it cannot delay the order", async () => {
+  const context = setup();
+  let finish = () => {};
+  const orders = createOrders({ ...context.options, topUp: () => new Promise((done) => (finish = done)) });
+  const id = await paid(context);
+  await orders.get(id);
+  await new Promise(setImmediate);
+  assert.equal((await orders.get(id)).status, "ready");
+  finish();
 });
 
 test("an unclear failure is retried with the same idempotency key", async () => {

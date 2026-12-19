@@ -14,7 +14,7 @@ async function setup(t: TestContext, delivered: object) {
   const paid = fixture("orders_create_paid");
   paid.data.id = ORDER;
   const done = fixture("orders_show_delivered");
-  Object.assign(done.data, { delivered_content: JSON.stringify(delivered), delivered_content_type: "application/json" });
+  Object.assign(done.data, { delivered_content: JSON.stringify(delivered), delivered_content_type: "application/json", settled_amount_cents: 6.1234 });
   overpay.stub("POST", "/api/v1/orders", { status: 201, body: paid });
   overpay.stub("GET", `/api/v1/orders/${ORDER}`, { status: 200, body: done });
   const reporter = createOverpayReporter(
@@ -28,7 +28,7 @@ async function setup(t: TestContext, delivered: object) {
 test("buys one capped report and sends findings as data", async (t) => {
   const { overpay, reporter } = await setup(t, { error: false, description: "# Отчёт" });
   const extra = findings.map((finding) => ({ ...finding, secret: "zs1..." }));
-  assert.equal(await reporter(extra, "key-1"), "# Отчёт");
+  assert.deepEqual(await reporter(extra, "key-1"), { text: "# Отчёт", cents: 6.1234 });
 
   const request = overpay.requests[0];
   assert.equal(request.headers["idempotency-key"], "key-1");

@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
 import type { Order, OrderStatus } from "@/lib/contract";
+import { formatZec, parseZec } from "@/lib/server/zec";
 import { CopyButton } from "./copy-button";
 import { FindingGroups } from "./finding-groups";
 import { Report } from "./report";
@@ -19,9 +20,9 @@ const STEP_OF: Record<OrderStatus, number> = {
   failed: -1,
 };
 
-function statusText({ status, confirmations, requiredConfirmations }: Order) {
+function statusText({ status, confirmations, requiredConfirmations, receivedZec }: Order) {
   return {
-    awaiting_payment: "Waiting for your payment.",
+    awaiting_payment: receivedZec ? "A part of your payment arrived." : "Waiting for your payment.",
     confirming: `Payment seen: ${confirmations} of ${requiredConfirmations} confirmations.`,
     generating: "Payment confirmed. Writing the report.",
     ready: "Your report is ready.",
@@ -192,6 +193,10 @@ function Steps({ current }: { current: number }) {
   );
 }
 
+function missingZec({ amountZec, receivedZec = "0" }: Order) {
+  return formatZec((parseZec(amountZec) ?? 0) - (parseZec(receivedZec) ?? 0));
+}
+
 function Payment({ order }: { order: Order }) {
   return (
     <section
@@ -208,8 +213,13 @@ function Payment({ order }: { order: Order }) {
       />
       <div>
         <h2 id="pay-title" className="font-display text-3xl sm:text-5xl">
-          Send {order.amountZec} ZEC
+          Send {missingZec(order)} ZEC{order.receivedZec && " more"}
         </h2>
+        {order.receivedZec && (
+          <p className="mt-3 max-w-prose font-bold">
+            We received {order.receivedZec} of {order.amountZec} ZEC. Send the rest to the same address.
+          </p>
+        )}
         <p className="mt-3 max-w-prose">Scan the code with a Zcash wallet, or copy the address and send the exact amount.</p>
         <p className="mt-5 rounded-lg bg-well p-4 font-mono text-base break-all">{order.address}</p>
         <div className="mt-4 flex flex-wrap gap-3">

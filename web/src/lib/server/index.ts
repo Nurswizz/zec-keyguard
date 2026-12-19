@@ -1,29 +1,49 @@
 import { join } from "node:path";
 import { after } from "next/server";
 import { readConfig } from "#lib/server/config";
-import { createDemoWallet } from "#lib/server/demo";
+import { createDemoAccount, createDemoSpender, createDemoWallet, REPORT_CENTS } from "#lib/server/demo";
+import { createEconomics } from "#lib/server/economics";
 import { createOrders } from "#lib/server/orders";
+import { createOverpayAccount } from "#lib/server/overpay";
+import { clientKey, createRateLimit } from "#lib/server/rate-limit";
 import { createOverpayReporter, demoReport } from "#lib/server/report";
 import { openStore } from "#lib/server/store";
+import { createTopUp } from "#lib/server/topup";
 import { createZecd } from "#lib/server/zecd";
 
-let orders: ReturnType<typeof createOrders> | undefined;
+const ORDERS_PER_MINUTE = 30;
 
-export function getOrders() {
-  return (orders ??= build());
+let services: ReturnType<typeof build> | undefined;
+
+export function getServices() {
+  return (services ??= build());
 }
 
 function build() {
-  const { live, priceZat, language } = readConfig(process.env);
+  const { live, priceZat, language, topUp: rules, trustProxy } = readConfig(process.env);
+  const now = Date.now;
+  const demo = !live;
   // Separate files, so a demo order can never be opened as a real one or the other way round.
   const store = openStore(join(process.cwd(), "data", live ? "orders.db" : "demo.db"));
-  return createOrders({
-    store,
-    wallet: live ? createZecd(live) : createDemoWallet(store, Date.now),
-    report: live ? createOverpayReporter(live, language) : async (findings) => demoReport(findings, language),
-    priceZat,
-    demo: !live,
-    now: Date.now,
-    defer: after,
-  });
+  const zecd = live && createZecd(live);
+  const account = live ? createOverpayAccount(live.overpayToken) : createDemoAccount(store);
+  const topUp = createTopUp({ store, spender: zecd ?? createDemoSpender(store, now), account, rules, now });
+  const checkRate = createRateLimit(ORDERS_PER_MINUTE, now);
+
+  return {
+    orders: createOrders({
+      store,
+      wallet: zecd ?? createDemoWallet(store, now),
+      report: live
+        ? createOverpayReporter(live, language)
+        : async (findings) => ({ text: demoReport(findings, language), cents: REPORT_CENTS }),
+      topUp: topUp.run,
+      priceZat,
+      demo,
+      now,
+      defer: after,
+    }),
+    economics: createEconomics({ store, account, reconcile: topUp.reconcile, autoTopUp: rules !== null, demo, now }),
+    limitOrders: (request: Request) => checkRate(clientKey(request.headers, trustProxy)),
+  };
 }

@@ -1,0 +1,110 @@
+# zec-keyguard
+
+Finds leaked Zcash keys and seed phrases in source code, and sells an AI report on how to fix each leak, paid in ZEC.
+
+Zcash Build Weekend 2026. Category: Developer Tools & Infrastructure. Challenge: Open for Business (Overpay).
+
+## 1. Team
+
+<!-- TEAM -->
+
+## 2. Project Description
+
+**What problem does it solve?** Developers commit seed phrases, private keys and viewing keys by mistake. A leaked spending key loses the funds; a leaked viewing key exposes payments for good, because it cannot be revoked. The default rules of the popular scanner gitleaks have no Zcash patterns.
+
+**Who is it for?** Anyone who writes Zcash wallets, apps, bots or scripts.
+
+**How does it work?**
+
+1. `keyguard` scans a folder on your machine. A candidate counts only if it decodes with a valid checksum, so a random string that looks like a key is not reported.
+2. It prints the file, line, kind and severity. It never prints the key.
+3. On the website you paste that result, pay in ZEC and get a report: what each leak exposes, what to do first, how to clean git history and how to prevent a repeat.
+
+The scanner is free and works offline. It also runs as a GitHub Action.
+
+**It can pay for its own AI.** With `AUTO_TOPUP=true` the site sends part of the ZEC it earns to its Overpay account when credits run low, within a daily cap and above a reserve that always stays in the wallet. The home page shows what was earned and spent. This is off by default.
+
+## 3. Zcash Integration
+
+**How does it use Zcash?** It recognises Zcash secrets, and the report is paid for with shielded ZEC. Each order gets its own shielded address, the page shows a ZIP-321 payment link and QR code, and the report starts after 3 confirmations.
+
+**Tools and protocols**
+
+| What | Used for |
+|---|---|
+| `zcash_address` | Decoding unified viewing keys (ZIP-316) |
+| `bech32`, `bs58`, `bip39` | Sapling keys, transparent private keys, seed phrases |
+| [zecd](https://zecd.org) | Wallet server: an address per order, incoming payments |
+| ZIP-321 | Payment requests |
+| [Overpay](https://overpay.com) | AI inference for the report |
+
+**What stays private?** Your code and your keys never leave your machine. The payment is shielded.
+
+**Who can access what?** Our server stores the path, line, kind and severity of each finding, and the AI model receives the same four fields. File paths can be revealing, so check them before ordering. Anyone who has the order link can open that report.
+
+| Protection | Comes from |
+|---|---|
+| Sender, amount and address hidden on chain | Zcash |
+| Keys not uploaded | The scanner works offline, and the website sends only four fields |
+| Order stays private | An unguessable link; you trust our server |
+
+## 4. Installation
+
+**Prerequisites:** Rust 1.91 or newer for the scanner, Node.js 22 for the website.
+
+```bash
+git clone https://github.com/Nurswizz/zec-keyguard
+cd zec-keyguard
+cargo build --manifest-path cli/Cargo.toml
+cd web && npm install
+```
+
+## 5. Running the Project
+
+**Scanner**
+
+```bash
+cargo run --manifest-path cli/Cargo.toml -- /path/to/project          # for people
+cargo run --manifest-path cli/Cargo.toml -- /path/to/project --json   # for the website
+```
+
+Exit codes: 0 clean, 1 leaks found, 2 error. List files to skip in `.keyguardignore`.
+
+**Website in demo mode** (the payment and the report are simulated, and the page says so)
+
+```bash
+cd web
+echo "DEMO_MODE=true" > .env.local
+npx next dev -p 3100
+```
+
+**Website with real payments:** see [SETUP.md](SETUP.md) (in Russian) and `web/.env.example`.
+
+## 6. Testing
+
+```bash
+cargo test --manifest-path cli/Cargo.toml
+cd web && npm test
+```
+
+**Try the whole flow by hand**
+
+1. Put a public test seed phrase in an empty folder:
+   ```bash
+   mkdir /tmp/leak && echo 'seed = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"' > /tmp/leak/app.py
+   ```
+2. Scan it with `--json`. Expected: one `seed_phrase` finding, `critical`, line 1, and no seed words in the output.
+3. Paste the output on http://localhost:3100 and buy the report. In demo mode the payment arrives by itself after about 8 seconds, then the report opens.
+
+## 7. Project Limitations
+
+<!-- LIMITS -->
+- Secrets in base64 or hex, split across lines, or inside archives are not found. Only English seed phrases are recognised.
+- The 12-word seed phrase checksum is short, so a rare false alarm is possible.
+- The AI report is advice, not a security audit.
+
+**Built before the event:** nothing. **Reused:** the libraries listed above.
+
+**Use of AI:** most of the code was written with Claude Code under the team's direction and checked with automated tests.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the structure.

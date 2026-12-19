@@ -18,6 +18,8 @@ interface Options {
   store: Store;
   wallet: Wallet;
   report: Reporter;
+  /** Reloads the credits when they run low. Must not throw. */
+  topUp: () => Promise<void>;
   priceZat: number;
   demo: boolean;
   now: () => number;
@@ -25,7 +27,7 @@ interface Options {
   defer: (task: () => Promise<void>) => void;
 }
 
-export function createOrders({ store, wallet, report, priceZat, demo, now, defer }: Options) {
+export function createOrders({ store, wallet, report, topUp, priceZat, demo, now, defer }: Options) {
   let syncing: Promise<void> | undefined;
 
   /** Simultaneous requests share one wallet call. */
@@ -37,19 +39,20 @@ export function createOrders({ store, wallet, report, priceZat, demo, now, defer
     return syncing;
   }
 
-  /** Confirmations of the payment that completes the price, or null while the price is not covered. */
-  function paidConfirmations(row: OrderRow): number | null {
-    let total = 0;
+  /** `confirmations` are those of the payment that completes the price, null while it is not covered. */
+  function paid(row: OrderRow): { receivedZat: number; confirmations: number | null } {
+    let receivedZat = 0;
     for (const { zat, confirmations } of store.payments(row.diversifier_index)) {
-      total += zat;
-      if (total >= row.price_zat) return confirmations;
+      receivedZat += zat;
+      if (receivedZat >= row.price_zat) return { receivedZat, confirmations };
     }
-    return null;
+    return { receivedZat, confirmations: null };
   }
 
   async function generate(row: OrderRow) {
     try {
-      store.saveReport(row.id, await report(JSON.parse(row.findings), row.purchase_key));
+      const { text, cents } = await report(JSON.parse(row.findings), row.purchase_key);
+      store.saveReport(row.id, text, cents);
     } catch (error) {
       logError(`report attempt ${row.attempts} failed`, error);
       const pause = row.attempts < MAX_ATTEMPTS ? FIRST_PAUSE_MS * 2 ** (row.attempts - 1) : 0;
@@ -59,22 +62,24 @@ export function createOrders({ store, wallet, report, priceZat, demo, now, defer
     }
   }
 
-  function statusOf(row: OrderRow, paid: number | null): OrderStatus {
-    if (row.status === "awaiting_payment") return paid === null ? "awaiting_payment" : "confirming";
+  function statusOf(row: OrderRow, confirmations: number | null): OrderStatus {
+    if (row.status === "awaiting_payment") return confirmations === null ? "awaiting_payment" : "confirming";
     if (row.status === "generating" && row.attempts >= MAX_ATTEMPTS && row.retry_at <= now()) return "failed";
     return row.status;
   }
 
   function toOrder(row: OrderRow): Order {
-    const amountZec = formatZec(row.price_zat);
-    const paid = paidConfirmations(row);
+    const { receivedZat, confirmations } = paid(row);
+    const isPartial = confirmations === null && receivedZat > 0;
+    const dueZat = isPartial ? row.price_zat - receivedZat : row.price_zat;
     return {
       id: row.id,
-      status: statusOf(row, paid),
+      status: statusOf(row, confirmations),
       address: row.address,
-      amountZec,
-      paymentUri: `zcash:${row.address}?amount=${amountZec}`,
-      confirmations: Math.min(paid ?? 0, REQUIRED_CONFIRMATIONS),
+      amountZec: formatZec(row.price_zat),
+      receivedZec: isPartial ? formatZec(receivedZat) : undefined,
+      paymentUri: `zcash:${row.address}?amount=${formatZec(dueZat)}`,
+      confirmations: Math.min(confirmations ?? 0, REQUIRED_CONFIRMATIONS),
       requiredConfirmations: REQUIRED_CONFIRMATIONS,
       findings: JSON.parse(row.findings),
       report: row.report,
@@ -110,9 +115,14 @@ export function createOrders({ store, wallet, report, priceZat, demo, now, defer
         await syncPayments();
         row = find(id);
       }
-      const isPaid = row.status !== "awaiting_payment" || (paidConfirmations(row) ?? 0) >= REQUIRED_CONFIRMATIONS;
+      const isPaid = row.status !== "awaiting_payment" || (paid(row).confirmations ?? 0) >= REQUIRED_CONFIRMATIONS;
       const claimed = isPaid && store.claimGeneration(id, now(), LEASE_MS, MAX_ATTEMPTS);
-      if (claimed) defer(() => generate(claimed));
+      if (claimed) {
+        defer(async () => {
+          await generate(claimed);
+          await topUp();
+        });
+      }
       return toOrder(find(id));
     },
   };

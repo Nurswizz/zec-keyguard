@@ -1,9 +1,10 @@
 import { ApiError, Client, NotSettled } from "@overpay/sdk";
 import type { Finding, FindingKind } from "#lib/contract";
 import type { Language, LiveConfig } from "#lib/server/config";
+import { OVERPAY_URL } from "#lib/server/overpay";
 
 /** Writes the report. A repeated `purchaseKey` must not buy a second one. */
-export type Reporter = (findings: Finding[], purchaseKey: string) => Promise<string>;
+export type Reporter = (findings: Finding[], purchaseKey: string) => Promise<{ text: string; cents: number }>;
 
 /** The purchase is certainly lost, so a retry needs a new one. Any other error leaves it open. */
 export class PurchaseFailed extends Error {
@@ -56,7 +57,7 @@ Write in clear, plain ${language === "ru" ? "Russian" : "English"} with short se
 export function createOverpayReporter(
   { overpayToken, model, maxCents }: Pick<LiveConfig, "overpayToken" | "model" | "maxCents">,
   language: Language,
-  baseUrl = "https://overpay.com",
+  baseUrl = OVERPAY_URL,
 ): Reporter {
   const client = new Client({ baseUrl, token: overpayToken, timeoutMs: 20_000, retryAmbiguousWrites: true });
 
@@ -78,7 +79,8 @@ export function createOverpayReporter(
       });
       const { state, order } = await client.wait(orderId, { timeoutMs: 120_000 }).wait();
       if (state !== "done") throw new Error("The report is still being written");
-      return readDelivery(order.fulfillment_status, order.delivered_content);
+      const text = readDelivery(order.fulfillment_status, order.delivered_content);
+      return { text, cents: order.settled_amount_cents };
     } catch (error) {
       const refused = error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 409, 429].includes(error.status);
       if (refused || error instanceof NotSettled) throw new PurchaseFailed("refused", { cause: error });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
-import { createZecd } from "#lib/server/zecd";
+import { createZecd, NotSent } from "#lib/server/zecd";
 import { formatZec, parseZec } from "#lib/server/zec";
 
 /** A fake zecd answering with raw JSON text, so number precision is tested for real. */
@@ -79,4 +79,67 @@ test("wallet failures are a 503 that leaks no details", async (t) => {
   const { wallet } = await fakeZecd(t, () => [401, "agent:pass is wrong"]);
   await assert.rejects(wallet.newAddress(), (error: { status: number; message: string }) =>
     error.status === 503 && !error.message.includes("pass"));
+});
+
+const TXID = "e3".repeat(32);
+const REFERENCE = "6c803a5c-915a-4f93-84b7-cf7bf39bacce";
+const MEMO = Buffer.from(REFERENCE).toString("hex");
+
+test("sends an exact decimal amount with the reference as memo", async (t) => {
+  const { calls, wallet } = await fakeZecd(t, () => [200, `{"result":"${TXID}","error":null,"id":1}`]);
+  assert.equal(await wallet.send("u1abc", 1_000_000, REFERENCE), TXID);
+  const { method, params } = calls[0];
+  assert.equal(method, "sendtoaddress");
+  assert.deepEqual([params[0], params[1], params[11]], ["u1abc", "0.01", MEMO]);
+  // Positions 5 and 10 (subtract fee, fee rate) are refused by zecd when set.
+  assert.deepEqual([params[4], params[9], params.length], [false, null, 12]);
+});
+
+test("only a documented refusal or a closed port counts as not sent", async (t) => {
+  const answers: [number, string, boolean][] = [
+    [500, `{"result":null,"error":{"code":-6,"message":"Insufficient funds"}}`, true],
+    [401, "", true],
+    [500, `{"result":null,"error":{"code":-26,"message":"rejected"}}`, false],
+    [500, `{"result":null,"error":{"code":-4,"message":"?"}}`, false],
+    [502, "bad gateway", false],
+    [200, `{"result":"not a txid","error":null}`, false],
+  ];
+  for (const [status, text, notSent] of answers) {
+    const { wallet } = await fakeZecd(t, () => [status, text]);
+    await assert.rejects(wallet.send("u1abc", 1, REFERENCE), (error) => error instanceof NotSent === notSent, text);
+  }
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((done) => server.close(done));
+  const closed = createZecd({ rpcUrl: `http://127.0.0.1:${port}`, rpcUser: "a", rpcPassword: "b" });
+  await assert.rejects(closed.send("u1abc", 1, REFERENCE), NotSent);
+});
+
+test("a send that outlives its timeout is not counted as not sent", async (t) => {
+  const server = createServer(() => {});
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => (server.closeAllConnections(), server.close()));
+  const rpcUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const wallet = createZecd({ rpcUrl, rpcUser: "a", rpcPassword: "b", sendTimeoutMs: 50 });
+  await assert.rejects(wallet.send("u1abc", 1, REFERENCE), (error) => !(error instanceof NotSent));
+});
+
+test("finds a send by its memo, or by txid when memos are off", async (t) => {
+  const { wallet } = await fakeZecd(t, () => [
+    200,
+    `{"result":[
+      {"category":"receive","txid":"in","amount":0.01000000,"confirmations":1,"memo":"${MEMO}"},
+      {"category":"send","txid":"other","amount":-0.01000000,"confirmations":1},
+      {"category":"send","txid":"mine","amount":-0.01000000,"confirmations":-1,"memo":"${MEMO}","abandoned":true}
+    ],"error":null,"id":1}`,
+  ]);
+  assert.deepEqual(await wallet.findSend(REFERENCE, null), { txid: "mine", confirmations: -1 });
+  assert.deepEqual(await wallet.findSend("unknown", "other"), { txid: "other", confirmations: 1 });
+  assert.equal(await wallet.findSend("unknown", null), null);
+});
+
+test("reads the spendable balance exactly", async (t) => {
+  const { wallet } = await fakeZecd(t, () => [200, `{"result":0.29000000,"error":null,"id":1}`]);
+  assert.equal(await wallet.balance(), 29_000_000);
 });

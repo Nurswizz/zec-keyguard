@@ -33,6 +33,8 @@ export interface Order {
   status: OrderStatus;
   address: string;
   amountZec: string;
+  /** Set while the payments cover only a part of `amountZec`. `paymentUri` then asks for the rest. */
+  receivedZec?: string;
   /** ZIP-321 payment request, for the link and the QR code. */
   paymentUri: string;
   confirmations: number;

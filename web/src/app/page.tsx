@@ -1,4 +1,5 @@
 import { CopyButton } from "@/components/copy-button";
+import { Economics } from "@/components/economics";
 import { MaskFigure } from "@/components/mask-figure";
 import { ScanWorkspace } from "@/components/scan-workspace";
 
@@ -41,6 +42,7 @@ export default function Home() {
       <section className="container-page mt-12 lg:mt-16">
         <ScanWorkspace />
       </section>
+      <Economics />
     </>
   );
 }
