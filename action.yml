@@ -1,0 +1,22 @@
+name: zec-keyguard
+description: Fails the build when Zcash keys or seed phrases are found in the checked-out repository
+
+inputs:
+  path:
+    description: Directory or file to scan, relative to the workspace
+    default: "."
+
+runs:
+  using: composite
+  steps:
+    # Built from the action's own directory, so cargo settings in the scanned repo have no effect.
+    - name: Build keyguard
+      shell: bash
+      working-directory: ${{ github.action_path }}/cli
+      run: cargo build --release --locked --target-dir "$RUNNER_TEMP/keyguard"
+
+    - name: Scan
+      shell: bash
+      env:
+        SCAN_PATH: ${{ inputs.path }}
+      run: '"$RUNNER_TEMP/keyguard/release/keyguard" -- "$SCAN_PATH"'
