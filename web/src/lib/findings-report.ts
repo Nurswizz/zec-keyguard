@@ -24,7 +24,8 @@ export function parseReport(markdown: string): ReportBlock[] {
 
     if (line.startsWith("```")) {
       const code: string[] = [];
-      while (++i < lines.length && !lines[i].trim().startsWith("```")) code.push(lines[i]);
+      const indent = new RegExp(`^\\s{0,${lines[i].search(/\S/)}}`);
+      while (++i < lines.length && !lines[i].trim().startsWith("```")) code.push(lines[i].replace(indent, ""));
       blocks.push({ type: "code", text: code.join("\n").trimEnd() });
       open = null;
     } else if (line === "" || /^(-{3,}|\*{3,}|_{3,})$/.test(line)) {

@@ -47,3 +47,11 @@ test("underscores mark emphasis only around whole words", () => {
     { type: "text", text: " seed_phrase and my_file_name" },
   ]);
 });
+
+test("a code block inside a list loses the list's indent but keeps its own", () => {
+  assert.deepEqual(parseReport("1. Run:\n\n   ```\n   a\n     b\n   ```\n2. Next"), [
+    { type: "list", start: 1, items: ["Run:"] },
+    { type: "code", text: "a\n  b" },
+    { type: "list", start: 2, items: ["Next"] },
+  ]);
+});

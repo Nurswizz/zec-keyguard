@@ -28,7 +28,7 @@ export interface Config {
 const REQUIRED = ["ZECD_RPC_URL", "ZECD_RPC_USER", "ZECD_RPC_PASSWORD", "OVERPAY_TOKEN"];
 
 export function readConfig(env: Record<string, string | undefined>): Config {
-  const priceZat = parseZec(env.REPORT_PRICE_ZEC || "0.01");
+  const priceZat = parseZec(env.REPORT_PRICE_ZEC || "0.001");
   if (!priceZat) throw new HttpError(503, "REPORT_PRICE_ZEC must be a positive amount with at most 8 decimals.");
   const language = env.REPORT_LANGUAGE || "en";
   if (language !== "ru" && language !== "en") throw new HttpError(503, 'REPORT_LANGUAGE must be "ru" or "en".');
@@ -80,9 +80,9 @@ const HIGHEST_DAILY_CAP_ZAT = 100_000_000;
 function readTopUpRules(env: Env, maxCents: number): TopUpRules {
   // Below the price ceiling of one report, reports could fail for lack of credits with no top-up due.
   const thresholdCents = readCents(env, "TOPUP_THRESHOLD_CENTS", Math.max(100, maxCents), maxCents, 10_000);
-  const dailyCapZat = readAmount(env, "TOPUP_DAILY_CAP_ZEC", "0.03", HIGHEST_DAILY_CAP_ZAT);
-  const amountZat = readAmount(env, "TOPUP_AMOUNT_ZEC", "0.01", HIGHEST_DAILY_CAP_ZAT);
-  const reserveZat = readAmount(env, "TOPUP_RESERVE_ZEC", "0.02", Infinity);
+  const dailyCapZat = readAmount(env, "TOPUP_DAILY_CAP_ZEC", "0.003", HIGHEST_DAILY_CAP_ZAT);
+  const amountZat = readAmount(env, "TOPUP_AMOUNT_ZEC", "0.001", HIGHEST_DAILY_CAP_ZAT);
+  const reserveZat = readAmount(env, "TOPUP_RESERVE_ZEC", "0.002", Infinity);
   if (amountZat > dailyCapZat) throw new HttpError(503, "TOPUP_DAILY_CAP_ZEC must be at least TOPUP_AMOUNT_ZEC.");
   return { thresholdCents, amountZat, dailyCapZat, reserveZat };
 }

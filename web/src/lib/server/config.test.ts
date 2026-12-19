@@ -43,7 +43,7 @@ test("bad values are refused without echoing secrets", () => {
 test("automatic top-up is off unless asked for, with conservative defaults", () => {
   assert.equal(readConfig(live).topUp, null);
   assert.equal(readConfig({ ...live, AUTO_TOPUP: "false" }).topUp, null);
-  const defaults = { thresholdCents: 100, amountZat: 1_000_000, dailyCapZat: 3_000_000, reserveZat: 2_000_000 };
+  const defaults = { thresholdCents: 100, amountZat: 100_000, dailyCapZat: 300_000, reserveZat: 200_000 };
   assert.deepEqual(readConfig({ ...live, AUTO_TOPUP: "true" }).topUp, defaults);
   assert.deepEqual(readConfig({ DEMO_MODE: "true" }).topUp, defaults, "the demo always simulates it");
 });
@@ -53,7 +53,7 @@ test("nonsense top-up settings are refused, even while it is off", () => {
     AUTO_TOPUP: "yes",
     TOPUP_THRESHOLD_CENTS: "24", // below OVERPAY_MAX_CENTS a report could fail with no top-up due
     TOPUP_AMOUNT_ZEC: "0",
-    TOPUP_DAILY_CAP_ZEC: "0.009", // below one top-up
+    TOPUP_DAILY_CAP_ZEC: "0.0009", // below one top-up
     TOPUP_RESERVE_ZEC: "-1",
     TRUST_PROXY: "1",
   };
