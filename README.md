@@ -70,7 +70,7 @@ The findings and the report are from demo mode, with sample data.
 | ZIP-321 | Payment requests |
 | [Overpay](https://overpay.com) | AI inference for the report |
 
-**What stays private?** Your code and your keys never leave your machine. The scanner uses the network only with `--report`, and then sends the same four fields as the website. The payment is shielded.
+**What stays private?** Your code and your keys never leave your machine. The scanner uses the network only with `--report`, or when an AI agent orders or checks a report through `--mcp`. It then sends the same four fields as the website. The payment is shielded.
 
 **Who can access what?** Our server stores the path, line, kind and severity of each finding, and the AI model receives the same four fields. File paths can be revealing, so check them before ordering. Anyone who has the order link can open that report.
 
@@ -137,6 +137,29 @@ This replaces an existing pre-commit hook. If you have one, add the `keyguard --
 
 ```bash
 keyguard --report --site https://your-site.example . > report.md
+```
+
+**Other ways to use it**
+
+```bash
+keyguard --write-baseline .          # accept the keys found now, so later scans report only new ones
+keyguard --sarif . > keyguard.sarif  # for GitHub code scanning
+```
+
+Accept only worthless keys, such as test keys. `.keyguard-baseline` has a short hash of each key, not the key, and every scan prints how many findings it hid.
+
+**For AI agents (MCP).** The agent can scan the folder it was started in and order the report. It never gets the keys from keyguard and cannot pay: you approve and pay.
+
+```bash
+claude mcp add keyguard -- keyguard --mcp --site https://your-site.example
+```
+
+**With [pre-commit](https://pre-commit.com)** (needs Rust, the first run builds the scanner):
+
+```yaml
+- repo: https://github.com/Nurswizz/zec-keyguard
+  rev: main # or a commit
+  hooks: [{id: keyguard}]
 ```
 
 **In GitHub Actions:**

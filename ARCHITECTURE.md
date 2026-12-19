@@ -21,6 +21,8 @@ keyguard --json / --report ──> web: POST /api/orders ──> zecd (адре�
 
 История git (`--history`): `cli/src/git.rs` запускает установленный git (только служебные команды, без сети и hooks), `cli/src/history.rs` сканирует каждую старую версию файла один раз и не повторяет ключи из рабочей копии. Там же `--staged`: проверка содержимого будущего коммита для pre-commit hook. Готовые файлы собирает `.github/workflows/release.yml` по тегу `v*`.
 
+Другие выходы и входы сканера: `sarif.rs` (GitHub code scanning), `baseline.rs` (принятые находки, хранит короткие хеши), `mcp.rs` (MCP-сервер для ИИ-агентов через stdio, заказы идут через `shop.rs`). Hook для pre-commit: `.pre-commit-hooks.yaml`.
+
 Что защищено, а что нет: `docs/THREAT_MODEL.md`.
 
 Docker: `compose.yaml` поднимает сайт в demo и даёт сканер без доступа к сети. `compose.live.yaml` добавляет zecd, его порт виден только сайту. Для Railway сайт и zecd собраны в один контейнер (`docker/railway.Dockerfile`, `railway.json`): кошелёк там только с ключом просмотра, тратить не может.
