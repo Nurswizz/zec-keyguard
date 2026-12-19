@@ -223,7 +223,15 @@ pub enum Blob {
 pub struct Blobs {
     ids: ChildStdin,
     contents: BufReader<ChildStdout>,
-    _process: Child,
+    process: Child,
+}
+
+/// Without this, a server that scans many times would leave a dead process for each scan.
+impl Drop for Blobs {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
 }
 
 impl Blobs {
@@ -237,7 +245,7 @@ impl Blobs {
         Ok(Self {
             ids: process.stdin.take().context("no input to git")?,
             contents: BufReader::new(process.stdout.take().context("no output from git")?),
-            _process: process,
+            process,
         })
     }
 

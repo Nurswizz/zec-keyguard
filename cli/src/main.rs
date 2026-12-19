@@ -1,4 +1,5 @@
 mod github;
+mod mcp;
 mod sarif;
 mod shop;
 
@@ -58,9 +59,15 @@ struct Cli {
     ///
     /// Sends the path, line, kind and severity of each finding to the site, shows a QR code and waits
     /// for the payment. The report goes to stdout and everything else to stderr, so it can be saved
-    /// with "> report.md". Without this option nothing uses the network.
+    /// with "> report.md". Nothing uses the network except this option and --mcp.
     #[arg(long, conflicts_with_all = ["json", "github"])]
     report: bool,
+    /// Serve AI coding agents over stdin and stdout (MCP)
+    ///
+    /// They can scan inside the given directory, order the report and read it. They cannot pay: the
+    /// order comes with a payment link for a person.
+    #[arg(long, conflicts_with_all = ["json", "history", "staged", "write_baseline", "github", "sarif", "report"])]
+    mcp: bool,
     /// Website that sells the report
     #[arg(
         long,
@@ -86,6 +93,11 @@ fn run() -> Result<ExitCode> {
         Err(error) if error.use_stderr() => bail!("invalid arguments, see keyguard --help"),
         Err(help) => help.exit(),
     };
+
+    if cli.mcp {
+        mcp::serve(&cli.path, &cli.site)?;
+        return Ok(ExitCode::SUCCESS);
+    }
 
     let mut baseline = Baseline::open(&cli.path)?;
     let mut report = if cli.staged {
