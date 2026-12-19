@@ -50,7 +50,15 @@ The scanner is free and works offline. It also runs as a GitHub Action.
 
 ## 4. Installation
 
-**Prerequisites:** Rust 1.91 or newer for the scanner, Node.js 22 for the website.
+**Scanner, ready to run:** download the file for your system from the [latest release](https://github.com/Nurswizz/zec-keyguard/releases/latest). On Linux:
+
+```bash
+curl -fL -o keyguard https://github.com/Nurswizz/zec-keyguard/releases/latest/download/keyguard-x86_64-unknown-linux-musl
+chmod +x keyguard
+./keyguard /path/to/project
+```
+
+**From source:** Rust 1.91 or newer for the scanner, Node.js 22 for the website.
 
 ```bash
 git clone https://github.com/Nurswizz/zec-keyguard
@@ -101,10 +109,11 @@ cd web && npm test
 
 ## 7. Project Limitations
 
-<!-- LIMITS -->
 - Secrets in base64 or hex, split across lines, or inside archives are not found. Only English seed phrases are recognised.
 - The 12-word seed phrase checksum is short, so a rare false alarm is possible.
 - The AI report is advice, not a security audit.
+
+**Tested with real money:** on December 19, 2026 we bought a report on mainnet for 0.001 ZEC. It opened about two and a half minutes after the site first saw the payment, and the AI cost 1.8 cents. The automatic top-up has so far run only in demo mode and tests.
 
 **Built before the event:** nothing. **Reused:** the libraries listed above.
 
