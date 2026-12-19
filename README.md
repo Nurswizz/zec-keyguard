@@ -150,6 +150,8 @@ cd web && npm test
 2. Scan it with `--json`. Expected: one `seed_phrase` finding, `critical`, line 1, and no seed words in the output.
 3. Paste the output on http://localhost:3100 and buy the report. In demo mode the payment arrives by itself after about 8 seconds, then the report opens.
 
+**Old commits matter:** on December 19, 2026 keyguard found 220 keys, phrases and wallet files in the git history of open source Zcash projects that were already gone from their current files. Most of them are test data. We did not check whether any of them hold funds.
+
 **Compared with gitleaks**, a popular general secret scanner, on December 19, 2026:
 
 | 56 files with a Zcash secret, 56 more with a broken one | keyguard 0.2.0 | gitleaks 8.30.1, default rules |
