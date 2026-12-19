@@ -12,11 +12,27 @@ inputs:
 runs:
   using: composite
   steps:
-    # Built from the action's own directory, so cargo settings in the scanned repo have no effect.
-    - name: Build keyguard
+    # The release files are checked against the hashes below. Other systems build the scanner from source.
+    - name: Get keyguard
       shell: bash
       working-directory: ${{ github.action_path }}/cli
-      run: cargo build --release --locked --target-dir "$RUNNER_TEMP/keyguard"
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) file=keyguard-x86_64-unknown-linux-musl hash=d53fed5849e107381a627fca69edd30e2a19987649a46f9626f3711256b7b399 ;;
+          macOS-ARM64) file=keyguard-aarch64-apple-darwin hash=b0a75f7cfe70b2a57f99d572e44008c00d730ade96040e185cedee3efc9a6619 ;;
+          Windows-X64) file=keyguard-x86_64-pc-windows-msvc.exe hash=01f4054dfc77b4ea477d1ced86975bc70664b3cdd2b8c34cad8548ddf9fdd4e5 ;;
+        esac
+        mkdir -p "$RUNNER_TEMP/keyguard"
+        if [ -z "${file:-}" ]; then
+          cargo build --release --locked --target-dir "$RUNNER_TEMP/keyguard/build"
+          cp "$RUNNER_TEMP/keyguard/build/release/keyguard" "$RUNNER_TEMP/keyguard/"
+          exit
+        fi
+        cd "$RUNNER_TEMP/keyguard"
+        curl -fsSL --retry 3 -o keyguard.exe "https://github.com/Nurswizz/zec-keyguard/releases/download/v0.3.0/$file"
+        echo "$hash  keyguard.exe" | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi
+        [ "$RUNNER_OS" = Windows ] || mv keyguard.exe keyguard
+        chmod +x keyguard*
 
     - name: Scan
       shell: bash
@@ -29,4 +45,4 @@ runs:
           false) set -- ;;
           *) echo 'error: the history input must be "true" or "false"' >&2; exit 2 ;;
         esac
-        "$RUNNER_TEMP/keyguard/release/keyguard" --github "$@" -- "$SCAN_PATH"
+        "$RUNNER_TEMP/keyguard/keyguard" --github "$@" -- "$SCAN_PATH"

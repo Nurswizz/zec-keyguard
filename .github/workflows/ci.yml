@@ -44,3 +44,31 @@ jobs:
       - run: npm run lint
       - run: npm test --if-present
       - run: npm run build
+
+  action:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          mkdir clean leak
+          echo "PORT=8080" > clean/.env
+          echo "SEED=\"$(printf 'abandon %.0s' {1..11})about\"" > leak/.env
+      - uses: ./
+        with:
+          path: clean
+      - uses: ./
+        id: leak
+        continue-on-error: true
+        with:
+          path: leak
+      - run: test "$OUTCOME" = failure
+        env:
+          OUTCOME: ${{ steps.leak.outcome }}
