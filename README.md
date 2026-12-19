@@ -29,7 +29,7 @@ The scanner is free and works offline. It can run before every commit, so a key 
 
 You can also buy the report without leaving the terminal: `keyguard --report` shows the QR code, waits for the payment and prints the report.
 
-**It can pay for its own AI.** With `AUTO_TOPUP=true` the site sends part of the ZEC it earns to its Overpay account when credits run low, within a daily cap and above a reserve that always stays in the wallet. The home page shows what was earned and spent. This is off by default.
+**It pays for its own AI.** With `AUTO_TOPUP=true` the site sends part of the ZEC it earns to its Overpay account when credits run low, within a daily cap and above a reserve that always stays in the wallet. The home page shows what was earned and spent. This is off by default.
 
 ## 3. Zcash Integration
 
@@ -174,7 +174,7 @@ The scripts, commands and full tables are in [benchmark](benchmark/README.md).
 - Seed phrase checksums are short, so false alarms are possible. A 24-word phrase with a wrong word is still reported in about 3 of 100 cases, or more often if it is wrapped over several lines.
 - The AI report is advice, not a security audit.
 
-**Tested with real money:** on December 19, 2026 we sold three reports on mainnet for 0.001 ZEC each, the first paid from a browser wallet and the second from [our build of Zingo PC](https://github.com/Nurswizz/zingo-pc-zcashme). The buyer was always us. The reports opened within about two and a half minutes of the site seeing the payment, and the AI cost under 2 cents each. The automatic top-up has so far run only in demo mode and tests.
+**Tested with real money:** on December 19, 2026 we sold three reports on mainnet for 0.001 ZEC each, the first paid from a browser wallet and the second from [our build of Zingo PC](https://github.com/Nurswizz/zingo-pc-zcashme). The buyer was always us. The reports opened within about two and a half minutes of the site seeing the payment, and the AI cost under 2 cents each. On December 20 we sold a fourth report, again to ourselves, and the site paid for its own AI: it sent 0.0004 ZEC of its earnings to its Overpay account, and the account grew by 27 cents, while a report costs about one. For this run we raised the threshold, so the top-up started although credits were not low. During the same sale the AI provider was down. Nothing was charged for the failed tries, and after we added a second model the site wrote the report without a new payment. Now it switches to that model by itself.
 
 **Built before the event:** nothing. **Reused:** the libraries listed above.
 
