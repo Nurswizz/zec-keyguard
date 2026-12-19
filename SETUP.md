@@ -109,6 +109,23 @@ node -e "new (require('node:sqlite').DatabaseSync)('data/orders.db').exec('DELET
 
 Если сайт стоит за своим прокси (nginx, Caddy) или туннелем (cloudflared), добавьте `TRUST_PROXY=true`: лимит в 30 заказов и 300 проверок заказа в минуту станет отдельным для каждого IP. Без прокси не включайте.
 
+## Сайт на Railway
+
+Сайт и кошелёк работают в одном контейнере (`docker/railway.Dockerfile`). Там только ключ просмотра: сервер видит оплаты, но потратить их не может. Поэтому автопополнение на сервере выключено.
+
+1. [railway.com](https://railway.com) → New Project → Deploy from GitHub repo → ваш репозиторий. Первый запуск упадёт, это нормально: нет переменных.
+2. Правая кнопка на сервисе → Attach volume, путь `/data`. Без него при каждом обновлении пропадут заказы.
+3. Ключ просмотра выведите у себя. Он показывает всю историю кошелька, поэтому вставляйте его только в Railway:
+
+```bash
+~/zecd/zecd --datadir ~/zecd/wallet --network main --server zecrocks export-ufvk
+```
+
+4. Variables сервиса: `ZECD_UFVK` (ключ просмотра), `OVERPAY_TOKEN` (ключ Overpay), `TRUST_PROXY=true`. Нажмите Deploy.
+5. Settings → Networking → Generate Domain.
+
+Больше одной копии сервиса не запускайте: заказы лежат в файле на диске.
+
 ## Безопасность
 
 - 24 слова, пароль и ключ не отправляйте в Telegram, GitHub и нейросети. Передавайте через менеджер паролей.
