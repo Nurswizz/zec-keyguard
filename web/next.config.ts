@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Keeps the dev badge out of screen recordings.
+  devIndicators: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

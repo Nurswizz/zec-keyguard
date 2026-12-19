@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Report order", robots: { index: fals
 
 export default function OrderPage() {
   return (
-    <div className="mx-auto w-full max-w-4xl px-5 py-10 sm:px-8 lg:py-14">
+    <div className="container-page pt-4 lg:pt-6">
       <Suspense fallback={<p>Loading the order.</p>}>
         <OrderView />
       </Suspense>

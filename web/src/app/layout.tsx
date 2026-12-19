@@ -1,17 +1,25 @@
 import type { Metadata } from "next";
-import { Atkinson_Hyperlegible_Mono, Atkinson_Hyperlegible_Next } from "next/font/google";
+import { Martian_Mono, Special_Gothic, Special_Gothic_Expanded_One } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
 
-// Drawn to keep 0/O and 1/l/I apart, which matters for paths and addresses.
-const sans = Atkinson_Hyperlegible_Next({
-  variable: "--font-atkinson",
+const sans = Special_Gothic({
+  variable: "--font-gothic",
   subsets: ["latin"],
   fallback: ["system-ui", "sans-serif"],
 });
 
-const mono = Atkinson_Hyperlegible_Mono({
-  variable: "--font-atkinson-mono",
+const display = Special_Gothic_Expanded_One({
+  variable: "--font-gothic-expanded",
+  weight: "400",
+  subsets: ["latin"],
+  fallback: ["system-ui", "sans-serif"],
+});
+
+// Keeps 0/O and 1/l/I apart, which matters for paths and addresses.
+const mono = Martian_Mono({
+  variable: "--font-martian",
+  axes: ["wdth"],
   subsets: ["latin"],
   fallback: ["ui-monospace", "monospace"],
 });
@@ -24,27 +32,28 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col font-sans">
-        <header className="on-band bg-band text-band-ink">
-          <div className="mx-auto flex w-full max-w-6xl items-baseline justify-between gap-4 px-5 py-4 sm:px-8">
-            <Link href="/" className="text-lg font-bold tracking-tight">
-              zec-keyguard
-            </Link>
-            <a
-              href="https://github.com/Nurswizz/zec-keyguard"
-              className="text-band-muted underline hover:text-band-ink"
-            >
-              Source on GitHub
-            </a>
-          </div>
+    <html lang="en" className={`${sans.variable} ${display.variable} ${mono.variable} h-full antialiased`}>
+      <body className="flex min-h-full flex-col font-sans text-lg">
+        <header className="container-page flex items-center justify-between gap-4 py-3">
+          <Link href="/" className="inline-flex min-h-11 items-center font-display text-xl">
+            zec-keyguard
+          </Link>
+          <a
+            href="https://github.com/Nurswizz/zec-keyguard"
+            className="inline-flex min-h-11 items-center font-semibold underline hover:decoration-2"
+          >
+            <span className="max-sm:sr-only">Source on&nbsp;</span>GitHub
+          </a>
         </header>
         <main className="flex-1">{children}</main>
-        <footer className="border-t border-line">
-          <p className="mx-auto w-full max-w-6xl px-5 py-6 text-muted sm:px-8">
-            The scanner works offline. This site only receives a report request: the path, line, kind and severity of
-            each finding.
-          </p>
+        <footer className="relative mt-16 py-10">
+          <div aria-hidden className="tint absolute inset-0" />
+          <div className="container-page relative">
+            <p className="window max-w-[62ch] px-6 py-5">
+              The scanner works offline. This site only receives a report request: the path, line, kind and severity of
+              each finding.
+            </p>
+          </div>
         </footer>
       </body>
     </html>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
@@ -86,46 +87,44 @@ export function OrderView() {
 
   if (problem === "missing") {
     return (
-      <div role="alert">
-        <h1 className="text-3xl font-bold">No order at this address</h1>
-        <p className="mt-2">Check the link, or go back to the home page and order a new report.</p>
+      <div role="alert" className="window p-6 sm:p-10">
+        <h1 className="font-display text-3xl sm:text-5xl">No order at this address</h1>
+        <p className="mt-4 max-w-prose">
+          Check the link, or{" "}
+          <Link href="/" className="font-semibold underline">
+            go back to the home page
+          </Link>{" "}
+          and order a new report.
+        </p>
       </div>
     );
   }
 
   return (
     <>
-      <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Your report order</h1>
       {order?.demo && (
-        <p className="mt-5 rounded-lg bg-notice p-4">
+        <p className="mb-8 rounded-lg bg-action px-5 py-3 text-action-ink">
           <strong>Demo mode.</strong> The payment and the report are simulated. Do not send real ZEC.
         </p>
       )}
-      <div role="status" className="mt-6 text-xl font-semibold">
-        <p>{order ? statusText(order) : "Loading the order."}</p>
-        {problem === "offline" && <p className="text-spend">The server is not answering. Still trying.</p>}
+      <div className="grid items-end gap-x-12 gap-y-6 lg:grid-cols-2">
+        <div>
+          <h1 className="font-display text-3xl sm:text-5xl">Your report order</h1>
+          <div role="status" className="mt-3 text-xl font-semibold">
+            <p>{order ? statusText(order) : "Loading the order."}</p>
+            {problem === "offline" && <p className="font-bold">The server is not answering. Still trying.</p>}
+          </div>
+        </div>
+        {order && order.status !== "failed" && <Steps current={STEP_OF[order.status]} />}
       </div>
       {order && (
         <>
-          {order.status !== "failed" && <Steps current={STEP_OF[order.status]} />}
-          {order.status === "awaiting_payment" && <Payment order={order} />}
-          {order.status === "failed" && (
-            <p className="mt-3 max-w-prose">
-              If you already paid, keep the order ID, it identifies your payment:{" "}
-              <code className="font-mono wrap-anywhere">{order.id}</code>
-            </p>
-          )}
-          {order.report && (
-            <section aria-label="Report" className="mt-8 rounded-lg bg-surface p-5 sm:p-8">
-              <Report markdown={order.report} />
-              <CopyButton text={order.report} label="Copy as Markdown" className="mt-8 text-accent" />
-            </section>
-          )}
-          <details className="mt-8">
+          <OrderStage order={order} />
+          <details className="mt-6">
             <summary className="min-h-11 py-2 font-semibold">
               {order.findings.length === 1 ? "1 finding" : `${order.findings.length} findings`} in this order
             </summary>
-            <div className="mt-2 rounded-lg bg-surface p-5 sm:p-6">
+            <div className="window mt-2 p-5 sm:p-8">
               <FindingGroups findings={order.findings} />
             </div>
           </details>
@@ -135,19 +134,58 @@ export function OrderView() {
   );
 }
 
+function OrderStage({ order }: { order: Order }) {
+  switch (order.status) {
+    case "awaiting_payment":
+      return <Payment order={order} />;
+    case "confirming":
+    case "generating":
+      return (
+        <div className="relative mt-8 grid h-96 place-items-center overflow-hidden rounded-[0.875rem]">
+          <div aria-hidden className="tint absolute inset-0" />
+          <p className="window relative px-6 py-4 text-xl font-semibold">The report opens here.</p>
+        </div>
+      );
+    case "failed":
+      return (
+        <div className="window mt-8 p-6 sm:p-10">
+          <p className="max-w-prose">If you already paid, keep the order ID, it identifies your payment:</p>
+          <p className="mt-3 mb-5 font-mono font-semibold wrap-anywhere">{order.id}</p>
+          <CopyButton text={order.id} label="Copy order ID" />
+        </div>
+      );
+    case "ready":
+      return (
+        order.report && (
+          <section
+            aria-label="Report"
+            className="window relative mt-8 grid gap-x-16 gap-y-8 overflow-clip p-5 sm:p-10 lg:grid-cols-[minmax(0,70ch)_minmax(0,1fr)]"
+          >
+            <Report markdown={order.report} />
+            <div className="lg:sticky lg:top-8 lg:self-start">
+              <CopyButton text={order.report} label="Copy as Markdown" />
+              <p className="mt-4 text-base text-muted">Keep the link to this page: it is the way back to your report.</p>
+            </div>
+            <div aria-hidden className="uncover pointer-events-none absolute inset-0 bg-sheet text-sheet-ink">
+              <div className="tint absolute inset-0" />
+            </div>
+          </section>
+        )
+      );
+  }
+}
+
 function Steps({ current }: { current: number }) {
   return (
-    <ol className="mt-6 grid grid-cols-3 gap-2">
+    <ol className="grid grid-cols-3 gap-3">
       {STEPS.map((step, index) => (
-        <li
-          key={step}
-          aria-current={index === current ? "step" : undefined}
-          className={`border-t-4 pt-2 ${index <= current ? "border-accent" : "border-line"} ${
-            index === current ? "font-bold" : "text-muted"
-          }`}
-        >
+        <li key={step} aria-current={index === current ? "step" : undefined} className={index === current ? "font-bold" : ""}>
           {step}
           {index < current && <span className="sr-only"> done</span>}
+          <div aria-hidden className="mt-2 h-7 overflow-hidden rounded-md border-2 border-current">
+            {index < current && <div className="h-full bg-current" />}
+            {index === current && <div className="drift tint h-full" />}
+          </div>
         </li>
       ))}
     </ol>
@@ -158,31 +196,29 @@ function Payment({ order }: { order: Order }) {
   return (
     <section
       aria-labelledby="pay-title"
-      className="mt-8 grid items-start gap-8 rounded-lg bg-surface p-5 sm:p-8 md:grid-cols-[auto_minmax(0,1fr)]"
+      className="window mt-8 grid items-center gap-x-12 gap-y-8 p-5 sm:p-8 md:grid-cols-[auto_minmax(0,1fr)]"
     >
       {/* Always dark on white: many wallet cameras cannot read an inverted code. */}
       <QRCodeSVG
         value={order.paymentUri}
-        size={288}
+        size={384}
         marginSize={4}
         title="Payment QR code for a Zcash wallet"
-        className="h-auto w-full max-w-72 justify-self-center rounded-md"
+        className="h-auto w-full max-w-96 justify-self-center rounded-lg md:w-72 lg:w-96"
       />
       <div>
-        <h2 id="pay-title" className="text-3xl font-bold">
+        <h2 id="pay-title" className="font-display text-3xl sm:text-5xl">
           Send {order.amountZec} ZEC
         </h2>
-        <p className="mt-2">Scan the code with a Zcash wallet, or copy the address and send the exact amount.</p>
-        <a
-          href={order.paymentUri}
-          className="mt-5 inline-flex min-h-12 w-full items-center justify-center rounded-md bg-gold px-6 text-lg font-bold text-gold-ink hover:bg-gold-hover sm:w-auto"
-        >
-          Open in wallet
-        </a>
-        <h3 className="mt-6 font-bold">Address</h3>
-        <p className="mt-1 rounded-md bg-bg p-3 font-mono break-all">{order.address}</p>
-        <CopyButton text={order.address} label="Copy address" className="mt-3 text-accent" />
-        <p className="mt-6 max-w-prose text-muted">
+        <p className="mt-3 max-w-prose">Scan the code with a Zcash wallet, or copy the address and send the exact amount.</p>
+        <p className="mt-5 rounded-lg bg-well p-4 font-mono text-base break-all">{order.address}</p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <a href={order.paymentUri} className="button-primary inline-flex items-center">
+            Open in wallet
+          </a>
+          <CopyButton text={order.address} label="Copy address" />
+        </div>
+        <p className="mt-5 max-w-prose text-base text-muted">
           This page updates by itself. Keep its link: it is the way back to your report.
         </p>
       </div>

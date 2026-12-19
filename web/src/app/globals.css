@@ -1,68 +1,59 @@
 @import "tailwindcss";
 
+/* The page is one printed sheet. Content shows only through windows cut into it. */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#edf2f1, #0e1615);
-  --surface: light-dark(#ffffff, #16211f);
-  --ink: light-dark(#11211e, #e4edeb);
-  --muted: light-dark(#49605b, #9fb3ae);
-  --line: light-dark(#c6d3d0, #2c3d39);
-  --control: light-dark(#6f8782, #647d77);
-  --accent: light-dark(#0a5c52, #74d3c3);
-  --band: light-dark(#0b3f39, #0a2b27);
-  --band-ink: #eef6f4;
-  --band-muted: #a9c8c2;
-  --gold: #f4b728;
-  --gold-hover: #ffca4d;
-  --gold-ink: #1d1600;
-  --spend: light-dark(#a3231a, #ff9d8f);
-  --view: light-dark(#7a4b00, #f0c15a);
-  --notice: light-dark(#fdf0cc, #332a10);
+  --sheet: light-dark(#f4b728, #33280a);
+  --sheet-ink: light-dark(#1a1503, #ffd35c);
+  --window: light-dark(#ffffff, #12100b);
+  --well: light-dark(#f1f1ee, #211e16);
+  --ink: light-dark(#1a1503, #f3efe4);
+  --muted: light-dark(#5a5546, #b9b19c);
+  --line: light-dark(#d8d5ca, #3d382a);
+  --control: light-dark(#837c68, #8d8570);
+  --action: light-dark(#1a1503, #ffc93c);
+  --action-hover: light-dark(#443806, #ffdb7d);
+  --action-ink: light-dark(#ffd35c, #1a1503);
+  --spend: light-dark(#b3200f, #ff9c8a);
+  --view: light-dark(#1c4fae, #a3c2ff);
+  --cut: light-dark(rgb(60 40 0 / 0.35), rgb(0 0 0 / 0.8));
 }
 
 @theme inline {
   --color-*: initial;
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
+  --color-sheet: var(--sheet);
+  --color-sheet-ink: var(--sheet-ink);
+  --color-window: var(--window);
+  --color-well: var(--well);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-control: var(--control);
-  --color-accent: var(--accent);
-  --color-band: var(--band);
-  --color-band-ink: var(--band-ink);
-  --color-band-muted: var(--band-muted);
-  --color-gold: var(--gold);
-  --color-gold-hover: var(--gold-hover);
-  --color-gold-ink: var(--gold-ink);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-action-ink: var(--action-ink);
   --color-spend: var(--spend);
   --color-view: var(--view);
-  --color-notice: var(--notice);
-  --color-white: #ffffff;
-  --color-black: #000000;
-  --font-sans: var(--font-atkinson);
-  --font-mono: var(--font-atkinson-mono);
+  --font-sans: var(--font-gothic);
+  --font-display: var(--font-gothic-expanded);
+  --font-mono: var(--font-martian);
 }
 
 @layer base {
   body {
-    background: var(--bg);
-    color: var(--ink);
-    caret-color: var(--accent);
+    background: var(--sheet);
+    color: var(--sheet-ink);
+    caret-color: var(--spend);
   }
 
   ::selection {
-    background: var(--gold);
-    color: var(--gold-ink);
+    background: var(--ink);
+    color: var(--window);
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  .on-band :focus-visible {
-    outline-color: var(--gold);
+    outline: 3px solid var(--focus, var(--ink));
+    outline-offset: 3px;
   }
 
   button:not(:disabled),
@@ -71,6 +62,7 @@
   }
 
   a {
+    text-decoration-thickness: 0.08em;
     text-underline-offset: 0.2em;
   }
 
@@ -79,24 +71,100 @@
   h3 {
     text-wrap: balance;
   }
+
+  code,
+  pre,
+  textarea {
+    font-stretch: 75%;
+  }
 }
 
-/* The secret in the hero is covered from left to right once, on load. */
-.redaction {
-  animation: redact 900ms cubic-bezier(0.16, 1, 0.3, 1) 500ms backwards;
+@utility container-page {
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 2.5rem);
 }
 
-@keyframes redact {
+/* A hole in the sheet: the shadow falls inwards from its upper edge. */
+@utility window {
+  background: var(--window);
+  color: var(--ink);
+  border-radius: 0.875rem;
+  box-shadow: inset 0 3px 6px -1px var(--cut);
+}
+
+/* Security tint, printed in the text colour over whatever must stay unread. */
+@utility tint {
+  background: currentColor;
+  mask: url("/tint.svg") 0 0 / 1.5rem;
+}
+
+@utility button-primary {
+  min-height: 3rem;
+  padding: 0.5rem 1.5rem;
+  border-radius: 0.5rem;
+  background: var(--action);
+  color: var(--action-ink);
+  font-size: 1.125rem;
+  font-weight: 700;
+
+  &:hover {
+    background: var(--action-hover);
+  }
+}
+
+@utility button-secondary {
+  min-height: 2.75rem;
+  padding: 0.375rem 1rem;
+  border: 1px solid var(--control);
+  border-radius: 0.5rem;
+  font-weight: 600;
+
+  &:hover {
+    border-color: currentColor;
+    background: var(--well);
+  }
+}
+
+.cover {
+  animation: cover 1200ms cubic-bezier(0.65, 0, 0.35, 1) 1200ms backwards;
+}
+
+.uncover {
+  clip-path: inset(100% 0 0 0);
+  animation: uncover 1200ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.drift {
+  animation: drift 1200ms linear infinite;
+}
+
+@keyframes cover {
   from {
     clip-path: inset(0 100% 0 0);
   }
   to {
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(0);
+  }
+}
+
+@keyframes uncover {
+  from {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes drift {
+  to {
+    mask-position: 1.5rem 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .redaction {
+  .cover,
+  .uncover,
+  .drift {
     animation: none;
   }
 }

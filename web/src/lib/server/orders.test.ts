@@ -229,8 +229,9 @@ test("the demo wallet confirms a payment by itself and the order says so", async
   const orders = createOrders({ ...context.options, wallet: createDemoWallet(context.options.store, now), demo: true });
   const order = await orders.create(findings);
   assert.equal(order.demo, true);
-  assert.equal(order.status, "awaiting_payment");
-  context.clock.now += 4_000;
+  context.clock.now += 7_000;
+  assert.equal((await orders.get(order.id)).status, "awaiting_payment");
+  context.clock.now += 1_000;
   assert.equal((await orders.get(order.id)).status, "confirming");
   context.clock.now += 6_000;
   assert.equal((await orders.get(order.id)).status, "generating");
