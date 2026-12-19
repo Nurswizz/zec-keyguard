@@ -20,6 +20,8 @@ export class PurchaseFailed extends Error {
 
 const AI_INFERENCE_LISTING = "7d695e95-6c9c-5a26-a685-57fec7f8bfad";
 const MAX_OUTPUT_TOKENS = 6_000;
+/** From another provider, for when the first one is down. Overpay charges nothing for such a rejection. */
+const FALLBACK_MODEL = "~google/gemini-flash-latest";
 
 const EXPOSURE: Record<Language, Record<FindingKind, string>> = {
   en: {
@@ -73,7 +75,7 @@ export function createOverpayReporter(
     return cents;
   }
 
-  return async (findings, purchaseKey) => {
+  async function buy(findings: Finding[], model: string, purchaseKey: string) {
     const data = findings.map(({ path, line, kind, severity }) => ({ path, line, kind, severity }));
     try {
       const { orderId } = await client.placeAndPay({
@@ -91,12 +93,24 @@ export function createOverpayReporter(
       });
       const { state, order } = await client.wait(orderId, { timeoutMs: 120_000 }).wait();
       if (state !== "done") throw new Error("The report is still being written");
+      if (order.rejection) throw new PurchaseFailed(order.rejection.reason_code);
       const text = readDelivery(order.fulfillment_status, order.delivered_content);
       return { text, cents: await finalCents(orderId, order.settled_amount_cents) };
     } catch (error) {
+      if (error instanceof PurchaseFailed) throw error;
       const refused = error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 409, 429].includes(error.status);
       if (refused || error instanceof NotSettled) throw new PurchaseFailed("refused", { cause: error });
       throw error;
+    }
+  }
+
+  return async (findings, purchaseKey) => {
+    try {
+      return await buy(findings, model, purchaseKey);
+    } catch (error) {
+      if (!(error instanceof PurchaseFailed) || error.code !== "upstream_unavailable") throw error;
+      // A key of its own that depends on the first, so a repeat after a crash replays both purchases.
+      return buy(findings, FALLBACK_MODEL, `${purchaseKey}-fallback`);
     }
   };
 }

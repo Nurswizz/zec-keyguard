@@ -58,6 +58,43 @@ test("a refused or empty answer is a failed purchase", async (t) => {
   }
 });
 
+function rejected(reason_code: string) {
+  const body = fixture("orders_show_delivered");
+  Object.assign(body.data, { fulfillment_status: "rejected", settled_amount_cents: 0, delivered_content: null, rejection: { message: "x", reason_code } });
+  return { status: 200, body };
+}
+
+test("another model writes the report when the provider of the first one is down", async (t) => {
+  const { overpay, reporter } = await setup(t, {});
+  overpay.clear();
+  const paid = fixture("orders_create_paid");
+  paid.data.id = ORDER;
+  const delivered = fixture("orders_show_delivered");
+  Object.assign(delivered.data, { delivered_content: JSON.stringify({ description: "# Report" }), settled_amount_cents: 0.4 });
+  overpay.stub("POST", "/api/v1/orders", { status: 201, body: paid });
+  overpay.stub("GET", `/api/v1/orders/${ORDER}`, rejected("upstream_unavailable"));
+  overpay.stub("GET", `/api/v1/orders/${ORDER}`, { status: 200, body: delivered });
+  assert.deepEqual(await reporter(findings, "key-1"), { text: "# Report", cents: 0.4 });
+
+  const bought = overpay.requests.filter(({ method }) => method === "POST");
+  assert.deepEqual(bought.map(({ headers }) => headers["idempotency-key"]), ["key-1", "key-1-fallback"]);
+  const models = bought.map((request) => JSON.parse(request.json().buyer_note).model);
+  assert.equal(models[0], "anthropic/claude-sonnet-5");
+  assert.notEqual(models[1].split("/")[0], "~anthropic");
+  assert.notEqual(models[1], models[0]);
+});
+
+test("a rejection for any other reason buys nothing more", async (t) => {
+  const { overpay, reporter } = await setup(t, {});
+  overpay.clear();
+  const paid = fixture("orders_create_paid");
+  paid.data.id = ORDER;
+  overpay.stub("POST", "/api/v1/orders", { status: 201, body: paid });
+  overpay.stub("GET", `/api/v1/orders/${ORDER}`, rejected("authorization_too_low"));
+  await assert.rejects(reporter(findings, "key-1"), PurchaseFailed);
+  assert.equal(overpay.requests.filter(({ method }) => method === "POST").length, 1);
+});
+
 test("only a definite refusal counts as a failed purchase, an unclear outcome does not", async (t) => {
   const { overpay, reporter } = await setup(t, {});
   overpay.stub("POST", "/api/v1/orders", { status: 402, body: { error: "no", code: "insufficient_credits" } });
