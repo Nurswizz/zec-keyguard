@@ -160,7 +160,7 @@ claude mcp add keyguard -- keyguard --mcp
 
 ```yaml
 - repo: https://github.com/Nurswizz/zec-keyguard
-  rev: v0.4.0
+  rev: v0.4.1
   hooks: [{id: keyguard}]
 ```
 

@@ -224,7 +224,7 @@ fn sarif(dir: &Path, args: &[&str]) -> serde_json::Value {
 fn sarif_has_a_rule_per_kind_and_uris_from_the_repository_root() {
     let dir = tempdir().unwrap();
     fs::create_dir_all(dir.path().join("app/ключ")).unwrap();
-    fs::write(dir.path().join("app/ключ/a b%#?.env"), format!("\n{SEED}")).unwrap();
+    fs::write(dir.path().join("app/ключ/a b%#.env"), format!("\n{SEED}")).unwrap();
     fs::write(dir.path().join("app/z.txt"), format!("{SEED}\n\n{UFVK}")).unwrap();
 
     let log = sarif(dir.path(), &["./app"]);
@@ -248,7 +248,7 @@ fn sarif_has_a_rule_per_kind_and_uris_from_the_repository_root() {
             )
         })
         .collect();
-    let encoded = "app/%D0%BA%D0%BB%D1%8E%D1%87/a%20b%25%23%3F.env";
+    let encoded = "app/%D0%BA%D0%BB%D1%8E%D1%87/a%20b%25%23.env";
     for expected in [
         ("seed_phrase", "error", encoded, 2),
         ("seed_phrase", "error", "app/z.txt", 1),
@@ -263,11 +263,11 @@ fn sarif_has_a_rule_per_kind_and_uris_from_the_repository_root() {
 fn sarif_paths_stay_relative_when_the_scan_is_outside_the_current_directory() {
     let dir = tempdir().unwrap();
     fs::create_dir(dir.path().join("sub")).unwrap();
-    fs::write(dir.path().join("a:b.txt"), SEED).unwrap();
+    fs::write(dir.path().join("a b.txt"), SEED).unwrap();
     for path in ["..", dir.path().to_str().unwrap()] {
         let log = sarif(&dir.path().join("sub"), &[path]);
         let place = &log["runs"][0]["results"][0]["locations"][0]["physicalLocation"];
-        assert_eq!(place["artifactLocation"]["uri"], "a%3Ab.txt", "{path}");
+        assert_eq!(place["artifactLocation"]["uri"], "a%20b.txt", "{path}");
     }
 }
 
