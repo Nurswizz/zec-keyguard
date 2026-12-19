@@ -1,0 +1,10 @@
+# "language: rust" works only with a Cargo.toml in the repository root, so a script builds cli/.
+- id: keyguard
+  name: keyguard (leaked Zcash keys in staged files)
+  description: Refuses a commit that contains a Zcash key, seed phrase or wallet file. Needs Rust.
+  entry: cli/pre-commit.sh --staged
+  language: script
+  pass_filenames: false
+  always_run: true
+  # pre-commit hides the output of a passed hook, and with it the number of accepted findings.
+  verbose: true

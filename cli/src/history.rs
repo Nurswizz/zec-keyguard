@@ -64,6 +64,7 @@ fn scan_versions(repo: &Repository, report: &mut Report) -> Result<()> {
                     kind,
                     severity: kind.severity(),
                     commit: Some(version.commit.clone()),
+                    id,
                 });
             }
         }

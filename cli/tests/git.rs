@@ -432,6 +432,24 @@ fn a_hostile_repository_runs_no_code() {
     assert!(marker.exists());
 }
 
+#[test]
+fn sarif_names_the_commit_of_a_key_from_the_history() {
+    let repo = Repo::new();
+    repo.write(".env", SEED);
+    let leaked = repo.commit();
+    repo.write(".env", "clean");
+    repo.commit();
+    let out = keyguard(repo.path())
+        .args(["--history", "--sarif"])
+        .assert()
+        .code(1);
+    let log: Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    let result = &log["runs"][0]["results"][0];
+    assert_eq!(result["properties"]["commit"], *leaked);
+    let message = result["message"]["text"].as_str().unwrap();
+    assert!(message.contains(&leaked[..10]), "{message}");
+}
+
 fn staged(repo: &Repo) -> Command {
     let mut cmd = keyguard(repo.path());
     cmd.args(["--staged", "--json"]);
@@ -468,6 +486,37 @@ fn staged_works_for_the_first_commit_and_for_a_deleted_file() {
     repo.commit();
     repo.git(&["rm", "-q", "a.txt"]);
     staged(&repo).assert().code(0);
+}
+
+#[test]
+fn a_baseline_works_for_staged_content_and_the_history() {
+    let repo = Repo::new();
+    repo.write(".env", SEED);
+    repo.git(&["add", "-A"]);
+    keyguard(repo.path())
+        .args(["--staged", "--write-baseline"])
+        .assert()
+        .code(0);
+    staged(&repo)
+        .assert()
+        .code(0)
+        .stdout("[]\n")
+        .stderr("1 accepted finding hidden by .keyguard-baseline\n");
+    repo.commit();
+
+    repo.write(".env", OTHER_SEED);
+    repo.git(&["add", "-A"]);
+    staged(&repo).assert().code(1).stderr("");
+    let leaked = repo.commit();
+    repo.write(".env", "clean");
+    repo.commit();
+    assert_eq!(repo.history(), (1, json!([seed_at(".env", 1, &leaked)])));
+
+    keyguard(repo.path())
+        .args(["--history", "--write-baseline"])
+        .assert()
+        .code(0);
+    assert_eq!(repo.history(), (0, json!([])));
 }
 
 #[cfg(unix)]

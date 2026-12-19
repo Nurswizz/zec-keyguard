@@ -9,8 +9,8 @@ use std::{
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use qrcode::{QrCode, render::unicode::Dense1x2};
-use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use zec_keyguard::Finding;
 
 const POLL: Duration = Duration::from_secs(3);
@@ -20,22 +20,22 @@ const MAX_FAILURES: u32 = 20;
 /// The part of `Order` in web/src/lib/contract.ts that is needed here.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Order {
-    id: String,
-    status: Status,
-    address: String,
-    amount_zec: String,
-    received_zec: Option<String>,
-    payment_uri: String,
-    confirmations: u32,
-    required_confirmations: u32,
-    report: Option<String>,
-    demo: bool,
+pub struct Order {
+    pub id: String,
+    pub status: Status,
+    pub address: String,
+    pub amount_zec: String,
+    pub received_zec: Option<String>,
+    pub payment_uri: String,
+    pub confirmations: u32,
+    pub required_confirmations: u32,
+    pub report: Option<String>,
+    pub demo: bool,
 }
 
-#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Status {
+pub enum Status {
     AwaitingPayment,
     Confirming,
     Generating,
@@ -43,31 +43,57 @@ enum Status {
     Failed,
 }
 
+/// The website that sells the report.
+pub struct Site(String);
+
+impl Site {
+    pub fn new(address: &str) -> Result<Self> {
+        let address = address.trim_end_matches('/');
+        ensure!(
+            is_private(address),
+            "the site address must start with https://, or with http:// for this computer"
+        );
+        Ok(Self(address.to_owned()))
+    }
+
+    /// Takes findings made by [`sent_fields`].
+    pub fn order(&self, findings: &[Value]) -> Result<Order> {
+        request(
+            &format!("{}/api/orders", self.0),
+            Some(&json!({ "findings": findings }).to_string()),
+        )
+    }
+
+    pub fn find_order(&self, id: &str) -> Result<Order> {
+        ensure!(is_order_id(id), "this is not an order id");
+        request(&format!("{}/api/orders/{id}", self.0), None)
+    }
+
+    pub fn order_page(&self, id: &str) -> String {
+        format!("{}/order/{id}", self.0)
+    }
+}
+
+/// The same four fields as on the website.
+pub fn sent_fields(finding: &Finding) -> Value {
+    json!({"path": finding.path, "line": finding.line, "kind": finding.kind, "severity": finding.severity})
+}
+
+/// The site makes UUIDs. Every secret is longer, so none can be sent as an id by mistake.
+fn is_order_id(id: &str) -> bool {
+    (1..=36).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 /// Orders a report, shows how to pay for it and waits. Progress goes to stderr.
 pub fn buy_report(site: &str, findings: &[Finding]) -> Result<String> {
-    let site = site.trim_end_matches('/');
-    ensure!(
-        is_private(site),
-        "the site address must start with https://, or with http:// for this computer"
+    let site = Site::new(site)?;
+    let findings: Vec<_> = findings.iter().map(sent_fields).collect();
+    eprintln!(
+        "\nSending the path, line, kind and severity of each finding to {}",
+        site.0
     );
-    // The same four fields as on the website.
-    let findings: Vec<_> = findings
-        .iter()
-        .map(|f| json!({"path": f.path, "line": f.line, "kind": f.kind, "severity": f.severity}))
-        .collect();
-    eprintln!("\nSending the path, line, kind and severity of each finding to {site}");
-    let mut order: Order = request(
-        &format!("{site}/api/orders"),
-        Some(&json!({ "findings": findings }).to_string()),
-    )?;
-    ensure!(
-        order
-            .id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-'),
-        "unexpected answer from the site"
-    );
-    let page = format!("{site}/order/{}", order.id);
+    let mut order = site.order(&findings)?;
+    let page = site.order_page(&order.id);
     eprintln!("Order page, in case you stop waiting here: {page}");
     if order.demo {
         eprintln!("This site runs in demo mode: the payment and the report are simulated.");
@@ -93,13 +119,13 @@ pub fn buy_report(site: &str, findings: &[Finding]) -> Result<String> {
                 shown_step = Some(u32::MAX);
             }
             Status::Ready => {
-                return Ok(printable(&order.report.context("the report is empty")?));
+                return order.report.context("the report is empty");
             }
             Status::Failed => bail!("the report could not be written, see {page}"),
             _ => {}
         }
         sleep(POLL);
-        match request(&format!("{site}/api/orders/{}", order.id), None) {
+        match site.find_order(&order.id) {
             Ok(next) => (order, failures) = (next, 0),
             Err(error) => {
                 failures += 1;
@@ -122,29 +148,41 @@ fn is_private(site: &str) -> bool {
 }
 
 fn show_payment(order: &Order) -> Result<()> {
-    let uri = printable(&order.payment_uri);
-    let code = QrCode::new(&uri)
+    let (uri, amount) = (&order.payment_uri, &order.amount_zec);
+    let code = QrCode::new(uri)
         .context("cannot draw the QR code")?
         .render::<Dense1x2>()
         // Terminals are usually dark, and a scanner needs dark modules on a light ground.
         .dark_color(Dense1x2::Light)
         .light_color(Dense1x2::Dark)
         .build();
-    let amount = printable(&order.amount_zec);
     if let Some(received) = &order.received_zec {
-        eprintln!(
-            "Received {} of {amount} ZEC. Please send the rest:",
-            printable(received)
-        );
+        eprintln!("Received {received} of {amount} ZEC. Please send the rest:");
     }
     eprintln!(
         "\n{code}\n\nPay {amount} ZEC to {}\n{uri}\n\nWaiting for the payment",
-        printable(&order.address)
+        order.address
     );
     Ok(())
 }
 
 /// The site's text must not be able to control the terminal.
+fn checked(mut order: Order) -> Result<Order> {
+    ensure!(is_order_id(&order.id), "unexpected answer from the site");
+    for text in [
+        &mut order.address,
+        &mut order.amount_zec,
+        &mut order.payment_uri,
+    ]
+    .into_iter()
+    .chain(&mut order.received_zec)
+    .chain(&mut order.report)
+    {
+        *text = printable(text);
+    }
+    Ok(order)
+}
+
 fn printable(text: &str) -> String {
     text.chars()
         .filter(|&c| !c.is_control() || c == '\n' || c == '\t')
@@ -152,7 +190,7 @@ fn printable(text: &str) -> String {
 }
 
 /// Uses the installed curl, which brings TLS and the certificates of the system.
-fn request<T: DeserializeOwned>(url: &str, body: Option<&str>) -> Result<T> {
+fn request(url: &str, body: Option<&str>) -> Result<Order> {
     let mut curl = Command::new("curl");
     // -q comes first: it keeps ~/.curlrc out.
     curl.args([
@@ -175,7 +213,7 @@ fn request<T: DeserializeOwned>(url: &str, body: Option<&str>) -> Result<T> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| match error.kind() {
-            ErrorKind::NotFound => anyhow!("curl was not found, it is needed for --report"),
+            ErrorKind::NotFound => anyhow!("curl was not found, it is needed for the report"),
             _ => anyhow!(error).context("cannot start curl"),
         })?;
     process
@@ -189,12 +227,12 @@ fn request<T: DeserializeOwned>(url: &str, body: Option<&str>) -> Result<T> {
     let answer = String::from_utf8(out.stdout).context("unexpected answer from the site")?;
     let (answer, status) = answer.rsplit_once('\n').unwrap_or_default();
     if !status.starts_with('2') {
-        let error = serde_json::from_str::<serde_json::Value>(answer).ok();
+        let error = serde_json::from_str::<Value>(answer).ok();
         let reason = error.as_ref().and_then(|e| e["error"].as_str());
         bail!(
             "the site answered {status}: {}",
             printable(reason.unwrap_or("no reason given"))
         );
     }
-    serde_json::from_str(answer).context("unexpected answer from the site")
+    checked(serde_json::from_str(answer).context("unexpected answer from the site")?)
 }
