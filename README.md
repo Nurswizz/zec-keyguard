@@ -155,18 +155,20 @@ cd web && npm test
 | 56 files with a Zcash secret, 56 more with a broken one | keyguard 0.2.0 | gitleaks 8.30.1, default rules |
 |---|---|---|
 | Secrets found | 56 of 56 | 12 of 56 |
-| False alarms on broken secrets | 5 of 56 | 12 of 56 |
+| False alarms on broken secrets | 7 of 56 | 12 of 56 |
 
 We generated this set ourselves, for the 7 kinds of keys and phrases that keyguard supports, in 8 file types. So it shows what the default rules of gitleaks miss, not which scanner is better overall.
 
-In 15 open source Zcash projects (about 18,700 files, without git history) keyguard reported 309 findings. 306 were correctly formed keys, phrases or wallet files, and 3 were false alarms. Judging by the code around them, the 306 are test and demo data; we did not check whether any hold funds.
+In 15 open source Zcash projects (about 18,600 files, without git history) keyguard reported 309 findings. 306 were correctly formed keys, phrases or wallet files, and 3 were false alarms. Judging by the code around them, the 306 are test and demo data; we did not check whether any hold funds.
+
+The scripts, commands and full tables are in [benchmark](benchmark/README.md).
 
 ## 7. Project Limitations
 
 - Wallet files are recognised only for zcashd and Zingo (and the older Zecwallet Lite). An encrypted wallet file is reported too.
 - `--report` does not work in the Docker container of the scanner, which has no network on purpose.
 - Secrets in base64 or hex, split across lines, or inside archives are not found. Only English seed phrases are recognised.
-- Seed phrase checksums are short, so false alarms are possible. A 24-word phrase with a wrong word is often still reported (5 of 8 in our test), because a shorter part of it passes the check.
+- Seed phrase checksums are short, so false alarms are possible. A 24-word phrase with a wrong word is usually still reported (about 7 in 10), because a shorter part of it passes the check.
 - The AI report is advice, not a security audit.
 
 **Tested with real money:** on December 19, 2026 we sold three reports on mainnet for 0.001 ZEC each, the first paid from a browser wallet and the second from [our build of Zingo PC](https://github.com/Nurswizz/zingo-pc-zcashme). The buyer was always us. The reports opened within about two and a half minutes of the site seeing the payment, and the AI cost under 2 cents each. The automatic top-up has so far run only in demo mode and tests.
