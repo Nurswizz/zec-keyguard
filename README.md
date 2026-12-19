@@ -6,7 +6,12 @@ Zcash Build Weekend 2026. Category: Developer Tools & Infrastructure. Challenge:
 
 ## 1. Team
 
-<!-- TEAM -->
+| Name | Role |
+|---|---|
+| Nursultan Tumenbay | Product lead, AI-assisted development |
+| Kuandyk Koshanov | Payments and setup testing |
+| Alexandr Churilov | Scanner testing |
+| Ruslan Kadirov | Community and submission |
 
 ## 2. Project Description
 
