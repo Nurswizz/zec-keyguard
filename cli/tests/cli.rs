@@ -5,6 +5,7 @@ use tempfile::tempdir;
 
 const SEED: &str =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+const UFVK: &str = "uview1cgrqnry478ckvpr0f580t6fsahp0a5mj2e9xl7hv2d2jd4ldzy449mwwk2l9yeuts85wjls6hjtghdsy5vhhvmjdw3jxl3cxhrg3vs296a3czazrycrr5cywjhwc5c3ztfyjdhmz0exvzzeyejamyp0cr9z8f9wj0953fzht0m4lenk94t70ruwgjxag2tvp63wn9ftzhtkh20gyre3w5s24f6wlgqxnjh40gd2lxe75sf3z8h5y2x0atpxcyf9t3em4h0evvsftluruqne6w4sm066sw0qe5y8qg423grple5fftxrqyy7xmqmatv7nzd7tcjadu8f7mqz4l83jsyxy4t8pkayytyk7nrp467ds85knekdkvnd7hqkfer8mnqd7pv";
 
 fn keyguard(dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("keyguard").unwrap();
@@ -175,7 +176,6 @@ fn a_wallet_file_over_the_size_limit_is_still_found() {
 
 #[test]
 fn a_viewing_key_inside_a_binary_database_is_found() {
-    const UFVK: &str = "uview1cgrqnry478ckvpr0f580t6fsahp0a5mj2e9xl7hv2d2jd4ldzy449mwwk2l9yeuts85wjls6hjtghdsy5vhhvmjdw3jxl3cxhrg3vs296a3czazrycrr5cywjhwc5c3ztfyjdhmz0exvzzeyejamyp0cr9z8f9wj0953fzht0m4lenk94t70ruwgjxag2tvp63wn9ftzhtkh20gyre3w5s24f6wlgqxnjh40gd2lxe75sf3z8h5y2x0atpxcyf9t3em4h0evvsftluruqne6w4sm066sw0qe5y8qg423grple5fftxrqyy7xmqmatv7nzd7tcjadu8f7mqz4l83jsyxy4t8pkayytyk7nrp467ds85knekdkvnd7hqkfer8mnqd7pv";
     let dir = tempdir().unwrap();
     // SQLite puts columns next to each other: here a "uivk1..." would follow.
     let content = [b"SQLite format 3\0", UFVK.as_bytes(), b"uivk1x\0"].concat();
@@ -206,4 +206,95 @@ fn github_annotations_point_at_the_line_in_the_repository() {
         "{shown}"
     );
     assert!(!shown.contains("abandon"));
+}
+
+fn sarif(dir: &Path, args: &[&str]) -> serde_json::Value {
+    let out = Command::cargo_bin("keyguard")
+        .unwrap()
+        .current_dir(dir)
+        .arg("--sarif")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("abandon"));
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn sarif_has_a_rule_per_kind_and_uris_from_the_repository_root() {
+    let dir = tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("app/ключ")).unwrap();
+    fs::write(dir.path().join("app/ключ/a b%#?.env"), format!("\n{SEED}")).unwrap();
+    fs::write(dir.path().join("app/z.txt"), format!("{SEED}\n\n{UFVK}")).unwrap();
+
+    let log = sarif(dir.path(), &["./app"]);
+    assert_eq!(log["version"], "2.1.0");
+    let run = &log["runs"][0];
+    let rules = run["tool"]["driver"]["rules"].as_array().unwrap();
+    let ids: Vec<_> = rules.iter().map(|rule| &rule["id"]).collect();
+    assert_eq!(ids, ["seed_phrase", "unified_full_viewing_key"]);
+
+    let shown: Vec<_> = run["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|result| {
+            let place = &result["locations"][0]["physicalLocation"];
+            (
+                result["ruleId"].as_str().unwrap(),
+                result["level"].as_str().unwrap(),
+                place["artifactLocation"]["uri"].as_str().unwrap(),
+                place["region"]["startLine"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    let encoded = "app/%D0%BA%D0%BB%D1%8E%D1%87/a%20b%25%23%3F.env";
+    for expected in [
+        ("seed_phrase", "error", encoded, 2),
+        ("seed_phrase", "error", "app/z.txt", 1),
+        ("unified_full_viewing_key", "warning", "app/z.txt", 3),
+    ] {
+        assert!(shown.contains(&expected), "{shown:?}");
+    }
+    assert_eq!(shown.len(), 3);
+}
+
+#[test]
+fn sarif_paths_stay_relative_when_the_scan_is_outside_the_current_directory() {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join("sub")).unwrap();
+    fs::write(dir.path().join("a:b.txt"), SEED).unwrap();
+    for path in ["..", dir.path().to_str().unwrap()] {
+        let log = sarif(&dir.path().join("sub"), &[path]);
+        let place = &log["runs"][0]["results"][0]["locations"][0]["physicalLocation"];
+        assert_eq!(place["artifactLocation"]["uri"], "a%3Ab.txt", "{path}");
+    }
+}
+
+#[test]
+fn sarif_hides_a_secret_in_the_scanned_directory_and_in_file_names() {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join(SEED)).unwrap();
+    fs::write(dir.path().join(SEED).join(format!("{SEED}.txt")), SEED).unwrap();
+    fs::write(dir.path().join(SEED).join("a.txt"), SEED).unwrap();
+    let log = sarif(dir.path(), &[SEED]);
+    assert_eq!(log["runs"][0]["results"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn sarif_of_a_clean_tree_is_valid_and_empty() {
+    let dir = tempdir().unwrap();
+    let log = sarif(dir.path(), &["."]);
+    assert_eq!(log["runs"][0]["results"], serde_json::json!([]));
+}
+
+#[test]
+fn sarif_does_not_mix_with_other_outputs() {
+    let dir = tempdir().unwrap();
+    for other in ["--json", "--github", "--report"] {
+        keyguard(dir.path())
+            .args(["--sarif", other])
+            .assert()
+            .code(2);
+    }
 }

@@ -1,4 +1,5 @@
 mod github;
+mod sarif;
 mod shop;
 
 use std::{
@@ -41,6 +42,9 @@ struct Cli {
     /// Also print the findings as GitHub Actions annotations
     #[arg(long, conflicts_with = "json")]
     github: bool,
+    /// Print the findings as SARIF 2.1.0, for GitHub code scanning
+    #[arg(long, conflicts_with_all = ["json", "github", "report"])]
+    sarif: bool,
     /// Buy a report on how to fix the findings, paid in ZEC
     ///
     /// Sends the path, line, kind and severity of each finding to the site, shows a QR code and waits
@@ -103,6 +107,8 @@ fn run() -> Result<ExitCode> {
     }
     if cli.json {
         writeln!(stdout(), "{}", serde_json::to_string(&report.findings)?)?;
+    } else if cli.sarif {
+        writeln!(stdout(), "{}", sarif::log(&cli.path, &report)?)?;
     } else if cli.report {
         print_human(&mut stderr().lock(), &report, cli.history)?;
         if !report.findings.is_empty() {

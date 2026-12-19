@@ -432,6 +432,24 @@ fn a_hostile_repository_runs_no_code() {
     assert!(marker.exists());
 }
 
+#[test]
+fn sarif_names_the_commit_of_a_key_from_the_history() {
+    let repo = Repo::new();
+    repo.write(".env", SEED);
+    let leaked = repo.commit();
+    repo.write(".env", "clean");
+    repo.commit();
+    let out = keyguard(repo.path())
+        .args(["--history", "--sarif"])
+        .assert()
+        .code(1);
+    let log: Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    let result = &log["runs"][0]["results"][0];
+    assert_eq!(result["properties"]["commit"], *leaked);
+    let message = result["message"]["text"].as_str().unwrap();
+    assert!(message.contains(&leaked[..10]), "{message}");
+}
+
 fn staged(repo: &Repo) -> Command {
     let mut cmd = keyguard(repo.path());
     cmd.args(["--staged", "--json"]);

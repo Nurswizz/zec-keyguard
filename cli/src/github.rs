@@ -1,7 +1,7 @@
 use std::{
     env,
     io::{self, Write},
-    path::{self, MAIN_SEPARATOR_STR, Path},
+    path::{self, MAIN_SEPARATOR_STR, Path, PathBuf},
 };
 
 use zec_keyguard::{Finding, short_commit};
@@ -12,15 +12,7 @@ pub fn print_annotations(
     scanned: &Path,
     findings: &[Finding],
 ) -> io::Result<()> {
-    let dir = if scanned.is_file() {
-        scanned.parent().unwrap_or(scanned)
-    } else {
-        scanned
-    };
-    // Annotations need paths from the repository root, where workflow steps start.
-    let dir = path::absolute(dir)?;
-    let dir = dir.strip_prefix(env::current_dir()?).unwrap_or(&dir);
-
+    let dir = from_current_dir(scanned)?;
     for Finding {
         path,
         line,
@@ -47,6 +39,21 @@ pub fn print_annotations(
         }
     }
     Ok(())
+}
+
+/// The scanned directory as seen from the repository root, where workflow steps start. It stays
+/// absolute if it is somewhere else.
+pub fn from_current_dir(scanned: &Path) -> io::Result<PathBuf> {
+    let dir = if scanned.is_file() {
+        scanned.parent().unwrap_or(scanned)
+    } else {
+        scanned
+    };
+    let dir = path::absolute(dir)?;
+    Ok(dir
+        .strip_prefix(env::current_dir()?)
+        .unwrap_or(&dir)
+        .to_owned())
 }
 
 fn escape(text: &str) -> String {
