@@ -1,0 +1,19 @@
+# Demo: docker compose up
+# Scan a project: SCAN_PATH=/path/to/project docker compose run --rm keyguard --history .
+services:
+  web:
+    build: { context: ., dockerfile: docker/web.Dockerfile }
+    environment:
+      DEMO_MODE: "true"
+    ports: ["127.0.0.1:${PORT:-3100}:3100"]
+    volumes: ["orders:/app/data"]
+    restart: unless-stopped
+
+  keyguard:
+    build: { context: ., dockerfile: docker/cli.Dockerfile }
+    profiles: [cli]
+    network_mode: none
+    volumes: ["${SCAN_PATH:-.}:/scan:ro"]
+
+volumes:
+  orders:

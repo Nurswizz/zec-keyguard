@@ -52,6 +52,18 @@ The scanner is free and works offline. It also runs as a GitHub Action.
 
 ## 4. Installation
 
+**Fastest, with Docker.** Nothing else to install:
+
+```bash
+git clone https://github.com/Nurswizz/zec-keyguard
+cd zec-keyguard
+docker compose up                # website in demo mode on http://localhost:3100
+
+SCAN_PATH=/path/to/project docker compose run --rm keyguard --history .
+```
+
+The scanner container has no network access and mounts your project read-only. Use `PORT=3200 docker compose up` if 3100 is taken.
+
 **Scanner, ready to run:** download the file for your system from the [latest release](https://github.com/Nurswizz/zec-keyguard/releases/latest). On Linux:
 
 ```bash
@@ -115,7 +127,7 @@ cd web && npm test
 - The 12-word seed phrase checksum is short, so a rare false alarm is possible.
 - The AI report is advice, not a security audit.
 
-**Tested with real money:** on December 19, 2026 we sold two reports on mainnet for 0.001 ZEC each, one paid from a browser wallet and one from [our build of Zingo PC](https://github.com/Nurswizz/zingo-pc-zcashme). Both buyers were us. The reports opened within about two and a half minutes of the site seeing the payment, and the AI cost under 2 cents each. The automatic top-up has so far run only in demo mode and tests.
+**Tested with real money:** on December 19, 2026 we sold three reports on mainnet for 0.001 ZEC each, the first paid from a browser wallet and the second from [our build of Zingo PC](https://github.com/Nurswizz/zingo-pc-zcashme). The buyer was always us. The reports opened within about two and a half minutes of the site seeing the payment, and the AI cost under 2 cents each. The automatic top-up has so far run only in demo mode and tests.
 
 **Built before the event:** nothing. **Reused:** the libraries listed above.
 

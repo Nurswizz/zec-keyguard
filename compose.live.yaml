@@ -1,0 +1,25 @@
+# Real payments: docker compose -f compose.yaml -f compose.live.yaml up. See SETUP.md.
+services:
+  web:
+    environment:
+      DEMO_MODE: ""
+      ZECD_RPC_URL: http://zecd:8232
+      ZECD_RPC_USER: keyguard
+      ZECD_RPC_PASSWORD: ${ZECD_RPC_PASSWORD:?set it in .env}
+      OVERPAY_TOKEN: ${OVERPAY_TOKEN:?set it in .env}
+      REPORT_PRICE_ZEC: ${REPORT_PRICE_ZEC:-0.001}
+      REPORT_LANGUAGE: ${REPORT_LANGUAGE:-en}
+      AUTO_TOPUP: ${AUTO_TOPUP:-false}
+    depends_on: [zecd]
+
+  # No published port: only the website can reach the wallet.
+  zecd:
+    build: { context: ., dockerfile: docker/zecd.Dockerfile }
+    command: ["--rpcuser", "keyguard", "--rpcbind", "0.0.0.0", "--rpcport", "8232"]
+    environment:
+      ZECD_RPC_PASSWORD: ${ZECD_RPC_PASSWORD:?set it in .env}
+    volumes: ["wallet:/wallet"]
+    restart: unless-stopped
+
+volumes:
+  wallet:

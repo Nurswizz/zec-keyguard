@@ -8,6 +8,23 @@
 2. Откройте https://overpay.com/account/api_keys и создайте ключ: имя `keyguard`, срок 30 дней, общий лимит $10.
 3. Сразу скопируйте ключ: он показывается один раз.
 
+## Быстрый путь: Docker
+
+Заменяет шаги 2 и 3. Нужен только ключ из шага 1. Кошелёк создаётся новый, в томе Docker.
+
+```bash
+git clone https://github.com/Nurswizz/zec-keyguard && cd zec-keyguard
+echo "OVERPAY_TOKEN=ваш_ключ" > .env
+echo "ZECD_RPC_PASSWORD=$(openssl rand -hex 24)" >> .env
+export COMPOSE_FILE=compose.yaml:compose.live.yaml
+
+docker compose run --rm zecd init --wallet default   # один раз, запишите 24 слова на бумагу
+docker compose up -d
+docker compose logs -f zecd                          # кошелёк догоняет сеть
+```
+
+Сайт откроется на http://localhost:3100. Остановить: `docker compose down`. **Не добавляйте `-v`**: это удалит кошелёк вместе с деньгами.
+
 ## 2. Кошелёк zecd
 
 Нужна именно версия **0.11.0-rc1**. Стабильная 0.10.0 запускается, но не понимает текущие правила сети.
